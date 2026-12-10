@@ -78,19 +78,85 @@ export type IngestOptions = {
   emit: (event: IngestEvent) => void
 }
 
-export function parseJsonLoose(text: string): unknown {
+function completeObjectsInPages(text: string): string[] {
+  const pagesIndex = text.indexOf('"pages"')
+  if (pagesIndex < 0) return []
+  const arrayStart = text.indexOf('[', pagesIndex)
+  if (arrayStart < 0) return []
+  const objects: string[] = []
+  let depth = 0
+  let start = -1
+  let inString = false
+  let escaped = false
+  for (let i = arrayStart + 1; i < text.length; i++) {
+    const char = text[i]!
+    if (inString) {
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === '"') inString = false
+      continue
+    }
+    if (char === '"') {
+      inString = true
+      continue
+    }
+    if (char === ']' && depth === 0) break
+    if (char === '{') {
+      if (depth === 0) start = i
+      depth += 1
+    } else if (char === '}') {
+      depth -= 1
+      if (depth === 0 && start >= 0) {
+        objects.push(text.slice(start, i + 1))
+        start = -1
+      } else if (depth < 0) {
+        break
+      }
+    }
+  }
+  return objects
+}
+
+/** Some gateways cut long plans off at max_tokens; keep every complete page. */
+export function parsePlanLoose(text: string): unknown {
   let candidate = text.trim()
   if (candidate.startsWith('```')) candidate = candidate.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '')
   const start = candidate.indexOf('{')
+  if (start < 0) throw new ApiError(502, '模型返回的不是 JSON，无法解析摄入计划', 'ingest_parse')
   const end = candidate.lastIndexOf('}')
-  if (start < 0 || end <= start) throw new ApiError(502, '模型返回的不是 JSON，无法解析摄入计划', 'ingest_parse')
-  const slice = candidate.slice(start, end + 1).replace(/,\s*([}\]])/g, '$1')
-  try {
-    return JSON.parse(slice)
-  } catch {
-    throw new ApiError(502, '模型返回的 JSON 格式不合法，请重试或换一个模型', 'ingest_parse')
+  if (end > start) {
+    const slice = candidate.slice(start, end + 1).replace(/,\s*([}\]])/g, '$1')
+    try {
+      return JSON.parse(slice)
+    } catch {
+      // fall through to salvage complete page objects
+    }
   }
+  const pages = completeObjectsInPages(candidate)
+    .map((raw) => {
+      try {
+        return JSON.parse(raw)
+      } catch {
+        return null
+      }
+    })
+    .filter((page) => page && typeof page === 'object')
+  if (pages.length) {
+    const summaryMatch = candidate.match(/"summary"\s*:\s*("(?:[^"\\]|\\.)*")/)
+    let summary = ''
+    if (summaryMatch) {
+      try {
+        summary = JSON.parse(summaryMatch[1]!) as string
+      } catch {
+        summary = ''
+      }
+    }
+    return { summary, pages }
+  }
+  throw new ApiError(502, '模型返回的 JSON 格式不合法，请重试或换一个模型', 'ingest_parse')
 }
+
+export const parseJsonLoose = parsePlanLoose
 
 function coercePlan(raw: unknown, existing: WikiPage[]): { summary: string; pages: PlannedPage[] } {
   const data = raw as { summary?: unknown; pages?: unknown }
@@ -218,7 +284,7 @@ export async function runIngest(opts: IngestOptions): Promise<void> {
         provider: opts.provider,
         model: opts.model,
         temperature: 0.2,
-        maxTokens: Math.min(4096, opts.maxTokens ?? 4096),
+        maxTokens: Math.max(8192, Math.min(12_000, opts.maxTokens ?? 8192)),
         signal,
         messages: [
           { role: 'system', content: INGEST_PLAN_SYSTEM },

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { splitSource } from './ingest.js'
+import { parsePlanLoose, splitSource } from './ingest.js'
 
 test('short sources stay in one segment', () => {
   const { segments, truncated } = splitSource('hello world', 100)
@@ -23,4 +23,12 @@ test('a single huge paragraph is hard-sliced', () => {
   const { segments } = splitSource('a'.repeat(10_000), 2400, 6)
   assert.equal(segments.length, 5)
   assert.equal(segments[0]!.length, 2400)
+})
+
+
+test('salvages every complete page from a truncated plan', () => {
+  const truncated = `{"summary":"站点台账","pages":[{"title":"观测网总览","type":"overview","summary":"总览","tags":[],"outline":[]},{"title":"天气雷达","type":"concept","summary":"雷达","summ`
+  const plan = parsePlanLoose(truncated) as { summary: string; pages: { title: string }[] }
+  assert.equal(plan.summary, '站点台账')
+  assert.deepEqual(plan.pages.map((page) => page.title), ['观测网总览'])
 })
