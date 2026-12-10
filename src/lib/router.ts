@@ -5,6 +5,7 @@ export type SpaceTab = 'chat' | 'wiki' | 'ingest' | 'lint' | 'settings'
 export type Route =
   | { name: 'home' }
   | { name: 'settings' }
+  | { name: 'experts' }
   | { name: 'space'; spaceId: string; tab: SpaceTab; wikiId?: string; slug?: string }
 
 function safeDecode(value: string): string {
@@ -20,6 +21,7 @@ export function parseRoute(hash: string): Route {
   const parts = clean.split('/').filter(Boolean).map(safeDecode)
   if (!parts.length) return { name: 'home' }
   if (parts[0] === 'settings') return { name: 'settings' }
+  if (parts[0] === 'experts') return { name: 'experts' }
   if (parts[0] === 'space' && parts[1]) {
     const tab = (['chat', 'wiki', 'ingest', 'lint', 'settings'] as SpaceTab[]).includes(parts[2] as SpaceTab)
       ? (parts[2] as SpaceTab)

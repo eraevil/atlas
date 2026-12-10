@@ -3,6 +3,7 @@ import { listPages, getWiki } from './store.js'
 
 export type Chunk = {
   key: string
+  spaceId: string
   wikiId: string
   wikiName: string
   slug: string
@@ -105,7 +106,7 @@ function splitLong(text: string, max = 1000, overlap = 160): string[] {
   return out.filter(Boolean)
 }
 
-function buildChunks(pages: WikiPage[], wikiId: string, wikiName: string): Chunk[] {
+function buildChunks(pages: WikiPage[], spaceId: string, wikiId: string, wikiName: string): Chunk[] {
   const chunks: Chunk[] = []
   for (const page of pages) {
     const sections = splitSections(page.body)
@@ -119,6 +120,7 @@ function buildChunks(pages: WikiPage[], wikiId: string, wikiName: string): Chunk
         for (const token of tokens) tf.set(token, (tf.get(token) ?? 0) + 1)
         chunks.push({
           key: `${wikiId}/${page.slug}#${ord}`,
+          spaceId,
           wikiId,
           wikiName,
           slug: page.slug,
@@ -148,7 +150,7 @@ async function getIndex(spaceId: string, wikiId: string): Promise<WikiIndex> {
   const cached = indexCache.get(cacheKey)
   if (cached && cached.signature === signature) return cached
 
-  const chunks = buildChunks(pages, wikiId, wiki.name)
+  const chunks = buildChunks(pages, spaceId, wikiId, wiki.name)
   const df = new Map<string, number>()
   for (const chunk of chunks) {
     for (const token of new Set(chunk.tokens)) df.set(token, (df.get(token) ?? 0) + 1)

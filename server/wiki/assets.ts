@@ -123,25 +123,27 @@ export async function imagesForCitations(
   citations: Citation[],
   max = 8,
 ): Promise<ChatImage[]> {
-  const byWiki = new Map<string, { sources: Set<string>; name: string }>()
+  const byWiki = new Map<string, { spaceId: string; wikiId: string; sources: Set<string>; name: string }>()
   for (const citation of citations) {
     const sources = citation.sources ?? []
-    if (!sources.length) continue
-    const bucket = byWiki.get(citation.wikiId) ?? { sources: new Set<string>(), name: citation.wikiName }
+    if (!sources.length || !citation.spaceId) continue
+    const key = `${citation.spaceId}/${citation.wikiId}`
+    const bucket =
+      byWiki.get(key) ?? { spaceId: citation.spaceId, wikiId: citation.wikiId, sources: new Set<string>(), name: citation.wikiName }
     for (const source of sources) bucket.sources.add(source)
-    byWiki.set(citation.wikiId, bucket)
+    byWiki.set(key, bucket)
   }
 
   const images: ChatImage[] = []
   const seen = new Set<string>()
-  for (const [wikiId, bucket] of byWiki) {
+  for (const bucket of byWiki.values()) {
     for (const rawId of bucket.sources) {
-      const entries = await listRawImages(spaceId, wikiId, rawId).catch(() => [])
+      const entries = await listRawImages(bucket.spaceId, bucket.wikiId, rawId).catch(() => [])
       for (const entry of entries) {
-        const key = `${rawId}/${entry.file}`
+        const key = `${bucket.spaceId}/${bucket.wikiId}/${rawId}/${entry.file}`
         if (seen.has(key)) continue
         seen.add(key)
-        images.push(toChatImage(spaceId, wikiId, bucket.name, rawId, entry))
+        images.push(toChatImage(bucket.spaceId, bucket.wikiId, bucket.name, rawId, entry))
         if (images.length >= max) return images
       }
     }

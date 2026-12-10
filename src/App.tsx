@@ -10,6 +10,7 @@ import { LoginView } from './views/LoginView'
 import { WelcomeView } from './views/WelcomeView'
 import { SpacePage } from './views/SpacePage'
 import { SettingsView } from './views/SettingsView'
+import { ExpertsView } from './views/ExpertsView'
 
 export default function App() {
   return (
@@ -45,6 +46,22 @@ function Shell() {
   if (!authed) return <LoginView />
   if (error && !data) return <StartupError message={error} onRetry={retry} />
   if (!data) return <Splash />
+
+  if (route.name === 'experts') {
+    return (
+      <ShellFrame
+        activeSpaceId={undefined}
+        sidebarOpen={sidebarOpen}
+        setSidebarOpen={setSidebarOpen}
+        onCreate={() => setCreateOpen(true)}
+        createOpen={createOpen}
+        closeCreate={() => setCreateOpen(false)}
+        title="专家 API"
+      >
+        <ExpertsView />
+      </ShellFrame>
+    )
+  }
 
   if (route.name === 'settings') {
     return (

@@ -1,9 +1,12 @@
-import type { Citation, RetrievalSettings } from '../types.js'
+import type { Citation, RetrievalSettings, WikiMeta } from '../types.js'
 import { makeSnippet, searchChunks } from './search.js'
-import { getWiki, listPages, readIndex } from './store.js'
-import type { WikiMeta } from '../types.js'
+import { getSpace, getWiki, listPages, readIndex } from './store.js'
+
+export type MountRef = { spaceId: string; wikiId: string }
 
 export type MountedWiki = {
+  spaceId: string
+  spaceName: string
   meta: WikiMeta
   index: string
   pageCount: number
@@ -17,30 +20,42 @@ export type BuiltContext = {
   usedPages: number
 }
 
-export async function loadMountedWikis(spaceId: string, wikiIds: string[]): Promise<MountedWiki[]> {
+const INDEX_BUDGET_PER_WIKI = 1800
+
+export async function loadMountedWikis(mounts: MountRef[]): Promise<MountedWiki[]> {
   const out: MountedWiki[] = []
-  for (const wikiId of wikiIds) {
-    const meta = await getWiki(spaceId, wikiId)
-    const [index, pages] = await Promise.all([readIndex(spaceId, wikiId), listPages(spaceId, wikiId)])
-    out.push({ meta, index, pageCount: pages.length })
+  const spaceNames = new Map<string, string>()
+  for (const mount of mounts) {
+    const meta = await getWiki(mount.spaceId, mount.wikiId)
+    if (!spaceNames.has(mount.spaceId)) {
+      spaceNames.set(mount.spaceId, (await getSpace(mount.spaceId)).name)
+    }
+    const [index, pages] = await Promise.all([
+      readIndex(mount.spaceId, mount.wikiId),
+      listPages(mount.spaceId, mount.wikiId),
+    ])
+    out.push({
+      spaceId: mount.spaceId,
+      spaceName: spaceNames.get(mount.spaceId)!,
+      meta,
+      index,
+      pageCount: pages.length,
+    })
   }
   return out
 }
 
-const INDEX_BUDGET_PER_WIKI = 1800
-
 /**
  * Retrieval strategy (deliberately simple and inspectable):
  *   index.md of mounted wikis (navigation) + BM25 evidence chunks (citations).
- * This mirrors Karpathy's "read the index first, then drill down" workflow.
+ * Supports wikis from multiple spaces, which is what an API "expert" needs.
  */
-export async function buildContext(
-  spaceId: string,
-  wikiIds: string[],
+export async function buildContextForMounts(
+  mounts: MountRef[],
   query: string,
   retrieval: RetrievalSettings,
 ): Promise<BuiltContext> {
-  const wikis = await loadMountedWikis(spaceId, wikiIds)
+  const wikis = await loadMountedWikis(mounts)
   const budget = retrieval.maxChars
 
   const indexParts: string[] = []
@@ -50,27 +65,41 @@ export async function buildContext(
       const excerpt = wiki.index.trim().slice(0, INDEX_BUDGET_PER_WIKI)
       if (!excerpt) continue
       indexChars += excerpt.length
-      indexParts.push(`### 索引 · ${wiki.meta.name}（wiki: ${wiki.meta.id}）\n${excerpt}`)
+      indexParts.push(`### 索引 · ${wiki.meta.name}（${wiki.spaceName}）\n${excerpt}`)
     }
   }
 
-  const chunks = await searchChunks(spaceId, wikiIds, query, {
-    limit: retrieval.topK,
-    perWiki: retrieval.perWiki,
-  })
+  const groups = new Map<string, string[]>()
+  for (const mount of mounts) {
+    const list = groups.get(mount.spaceId) ?? []
+    list.push(mount.wikiId)
+    groups.set(mount.spaceId, list)
+  }
+
+  const chunks = []
+  for (const [spaceId, wikiIds] of groups) {
+    chunks.push(
+      ...(await searchChunks(spaceId, wikiIds, query, {
+        limit: retrieval.topK * 2,
+        perWiki: retrieval.perWiki,
+      })),
+    )
+  }
+  chunks.sort((a, b) => b.score - a.score)
 
   const citations: Citation[] = []
   const evidenceParts: string[] = []
-  let used = 0
   let evidenceChars = 0
   const evidenceBudget = Math.max(1200, budget - indexChars)
 
   for (const { chunk, score } of chunks) {
+    if (citations.length >= retrieval.topK) break
     const text = chunk.text.slice(0, Math.min(1800, Math.max(300, evidenceBudget - evidenceChars)))
     if (!text) break
     if (evidenceChars + text.length > evidenceBudget) break
     const citation: Citation = {
       index: citations.length + 1,
+      spaceId: chunk.spaceId,
       wikiId: chunk.wikiId,
       wikiName: chunk.wikiName,
       slug: chunk.slug,
@@ -81,21 +110,46 @@ export async function buildContext(
       sources: chunk.sources,
     }
     citations.push(citation)
-    evidenceParts.push(`[${citation.index}] 《${chunk.title}》${chunk.heading ? ` › ${chunk.heading}` : ''} · ${chunk.wikiName}\n${text}`)
+    evidenceParts.push(
+      `[${citation.index}] 《${chunk.title}》${chunk.heading ? ` › ${chunk.heading}` : ''} · ${chunk.wikiName}\n${text}`,
+    )
     evidenceChars += text.length
-    used += 1
   }
 
   const header = [
     '## 当前挂载的 Wiki',
-    ...wikis.map((w, i) => `${i + 1}. ${w.meta.name} — ${w.meta.description || '暂无描述'}（${w.pageCount} 页）`),
+    ...wikis.map(
+      (w, i) => `${i + 1}. ${w.meta.name}（${w.spaceName}） — ${w.meta.description || '暂无描述'}（${w.pageCount} 页）`,
+    ),
   ].join('\n')
 
   const contextBlock = [
     header,
     indexParts.length ? `\n## Wiki 索引\n${indexParts.join('\n\n')}` : '',
-    evidenceParts.length ? `\n## 资料（引用编号以此为准）\n${evidenceParts.join('\n\n')}` : '\n## 资料\n（没有检索到相关片段）',
+    evidenceParts.length
+      ? `\n## 资料（引用编号以此为准）\n${evidenceParts.join('\n\n')}`
+      : '\n## 资料\n（没有检索到相关片段）',
   ].join('\n')
 
-  return { citations, contextBlock, wikis, chars: contextBlock.length, usedPages: new Set(citations.map((c) => c.slug)).size }
+  return {
+    citations,
+    contextBlock,
+    wikis,
+    chars: contextBlock.length,
+    usedPages: new Set(citations.map((c) => `${c.spaceId}/${c.slug}`)).size,
+  }
+}
+
+/** Internal chat still mounts wikis of a single space. */
+export async function buildContext(
+  spaceId: string,
+  wikiIds: string[],
+  query: string,
+  retrieval: RetrievalSettings,
+): Promise<BuiltContext> {
+  return buildContextForMounts(
+    wikiIds.map((wikiId) => ({ spaceId, wikiId })),
+    query,
+    retrieval,
+  )
 }

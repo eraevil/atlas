@@ -1,6 +1,6 @@
-import { Database, Plus, Settings2, Sparkles, X } from 'lucide-react'
+import { Database, Plus, Settings2, Sparkles, Webhook, X } from 'lucide-react'
 import { useApp } from '../lib/app-context'
-import { navigate, spacePath } from '../lib/router'
+import { navigate, spacePath, useRoute } from '../lib/router'
 import type { Space } from '../lib/types'
 import { cn } from '../lib/utils'
 import { IconButton } from './ui'
@@ -17,6 +17,7 @@ export function Sidebar({
   onClose: () => void
 }) {
   const { data } = useApp()
+  const route = useRoute()
   if (!data) return null
 
   const go = (space: Space) => {
@@ -78,7 +79,18 @@ export function Sidebar({
         <div className="sidebar-foot">
           <button
             type="button"
-            className={cn('foot-link', activeSpaceId === undefined && 'is-active')}
+            className={cn('foot-link', route.name === 'experts' && 'is-active')}
+            onClick={() => {
+              navigate('#/experts')
+              onClose()
+            }}
+          >
+            <Webhook size={15} />
+            专家 API
+          </button>
+          <button
+            type="button"
+            className={cn('foot-link', route.name === 'settings' && 'is-active')}
             onClick={() => {
               navigate('#/settings')
               onClose()

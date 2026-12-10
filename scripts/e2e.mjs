@@ -230,6 +230,96 @@ const run = async () => {
   const longDone = long.find((e) => e.event === 'done')
   check('long document segmented', Boolean(longDone) && longDone.data.notes.some((n) => n.includes('段')), `${longText.length} chars / ${longDone?.data.notes?.join('; ') ?? 'no notes'}`)
 
+  // ---- expert API (OpenAI compatible) ----------------------------------
+  const otherSpace = (await api('/spaces', {
+    method: 'POST',
+    body: JSON.stringify({ name: `API 场景 ${Date.now().toString(36)}` }),
+  })).space
+  const expertSlug = `e2e-expert-${Date.now().toString(36)}`
+  const expert = (await api('/experts', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: 'E2E 专家',
+      slug: expertSlug,
+      description: '跨场景专家',
+      mounts: [
+        { spaceId: space.id, wikiId: wiki.id },
+        { spaceId: otherSpace.id, wikiId: otherSpace.wikis[0].id },
+      ],
+      providerId: provider.id,
+      model: 'mock-chat',
+    }),
+  })).expert
+  check('expert created with cross-space mounts', expert.mounts.length === 2, expert.slug)
+
+  const expertKey = (await api(`/experts/${expert.id}/keys`, {
+    method: 'POST',
+    body: JSON.stringify({ name: 'e2e' }),
+  }))
+  check('expert api key issued', expertKey.key.startsWith('atlas-'), `${expertKey.key.slice(0, 12)}…`)
+
+  const v1Headers = { authorization: `Bearer ${expertKey.key}`, 'content-type': 'application/json' }
+  const modelsRes = await fetch(`${BASE}/v1/models`, { headers: v1Headers })
+  const models = await modelsRes.json()
+  check('v1 models lists expert', modelsRes.ok && models.data.some((model) => model.id === expertSlug), models.data?.map((m) => m.id).join(','))
+
+  const completionRes = await fetch(`${BASE}/v1/chat/completions`, {
+    method: 'POST',
+    headers: v1Headers,
+    body: JSON.stringify({
+      model: expertSlug,
+      messages: [{ role: 'user', content: 'LLM Wiki 和 RAG 的核心区别是什么？' }],
+    }),
+  })
+  const completion = await completionRes.json()
+  check('v1 chat completion', completionRes.ok && completion.choices?.[0]?.message?.content?.length > 20, `${completion.model} / ${completion.atlas?.citations?.length ?? 0} citations`)
+  check('v1 citations returned', (completion.atlas?.citations?.length ?? 0) > 0)
+
+  const streamRes = await fetch(`${BASE}/v1/chat/completions`, {
+    method: 'POST',
+    headers: v1Headers,
+    body: JSON.stringify({ model: expertSlug, stream: true, messages: [{ role: 'user', content: '维护成本为什么重要？' }] }),
+  })
+  const reader = streamRes.body.getReader()
+  const decoder = new TextDecoder()
+  let streamBuffer = ''
+  let streamChunks = 0
+  let streamDone = false
+  let streamAtlas = null
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    streamBuffer += decoder.decode(value, { stream: true })
+    let index
+    while ((index = streamBuffer.indexOf('\n\n')) >= 0) {
+      const block = streamBuffer.slice(0, index)
+      streamBuffer = streamBuffer.slice(index + 2)
+      const line = block.split('\n').find((item) => item.startsWith('data: '))
+      if (!line) continue
+      const data = line.slice(6)
+      if (data === '[DONE]') {
+        streamDone = true
+        continue
+      }
+      try {
+        const parsed = JSON.parse(data)
+        if (parsed.choices?.[0]?.delta?.content) streamChunks += 1
+        if (parsed.atlas) streamAtlas = parsed.atlas
+      } catch {
+        /* ignore keep-alives */
+      }
+    }
+  }
+  check('v1 streaming', streamChunks > 3 && streamDone, `${streamChunks} chunks`)
+  check('v1 stream returns atlas block', Boolean(streamAtlas))
+
+  const badKey = await fetch(`${BASE}/v1/models`, { headers: { authorization: 'Bearer atlas-invalid' } })
+  check('v1 rejects invalid key', badKey.status === 401)
+
+  await api(`/experts/${expert.id}/keys/${expertKey.expert.keys[0].id}`, { method: 'DELETE' })
+  const revoked = await fetch(`${BASE}/v1/models`, { headers: v1Headers })
+  check('v1 revoked key rejected', revoked.status === 401)
+
   console.log('\nDone.\n')
 }
 

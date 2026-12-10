@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { env, webDistCandidates } from './env.js'
 import { createRouter } from './routes.js'
+import { createV1Router } from './v1.js'
 import { ApiError } from './util/http.js'
 import { ensureDataDirs } from './wiki/store.js'
 
@@ -23,6 +24,7 @@ app.use((req, res, next) => {
   next()
 })
 
+app.use('/v1', createV1Router())
 app.use('/api', createRouter())
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: { message: '接口不存在', code: 'not_found' } })

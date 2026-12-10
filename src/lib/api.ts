@@ -10,6 +10,7 @@ import type {
   ProviderTestResult,
   RawSource,
   SearchHit,
+  Expert,
   ExtractResult,
   Session,
   SessionSummary,
@@ -181,6 +182,18 @@ export const api = {
   },
   rawFileUrl: (spaceId: string, wikiId: string, rawId: string) =>
     `/api/spaces/${encodeURIComponent(spaceId)}/wikis/${encodeURIComponent(wikiId)}/raw/${encodeURIComponent(rawId)}/file`,
+
+  experts: () => request<{ experts: Expert[] }>('/experts'),
+  createExpert: (body: Record<string, unknown>) => request<{ expert: Expert }>('/experts', json(body)),
+  updateExpert: (id: string, body: Record<string, unknown>) =>
+    request<{ expert: Expert }>(`/experts/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteExpert: (id: string) => request<{ ok: true }>(`/experts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  createExpertKey: (id: string, name: string) =>
+    request<{ expert: Expert; key: string }>(`/experts/${encodeURIComponent(id)}/keys`, json({ name })),
+  revokeExpertKey: (id: string, keyId: string) =>
+    request<{ expert: Expert }>(`/experts/${encodeURIComponent(id)}/keys/${encodeURIComponent(keyId)}`, {
+      method: 'DELETE',
+    }),
 
   demo: () => request<{ space: Space }>('/demo', { method: 'POST' }),
   fetchUrl: (url: string) => request<{ title: string; text: string; url: string }>('/fetch', json({ url })),

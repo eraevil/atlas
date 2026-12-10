@@ -37,6 +37,7 @@ data/
 │       ├── raw/<id>.md             原始资料（抽取文本 + 来源元数据）
 │       ├── raw/files/<id>.<ext>    上传的原始文件（PDF/DOCX/PPTX/…）
 │       └── raw/assets/<rawId>/     文档内嵌图片 + index.json
+├── experts/<expertId>.json         专家配置 + 哈希后的 API Key
 ├── tmp/                            上传解析后的暂存（6 小时自动清理）
 └── sessions/<sessionId>.json       对话历史
 ```
@@ -61,6 +62,8 @@ Wiki 目录当作 vault 打开；也可以单独 `git init` 获得版本历史�
 | `server/extract/images.ts` | PDF / Office / EPUB 内嵌图片抽取（PDF 用 pdf.js operator list + 纯 JS PNG 编码） |
 | `server/wiki/assets.ts` | 图片归档、鉴权访问、引用页面 → 图片的关联 |
 | `server/wiki/lint.ts` | 断链、孤儿页、重复标题、索引漂移等体检 |
+| `server/store/experts.ts` | 专家配置、API Key 签发/校验/吊销、调用统计 |
+| `server/v1.ts` | OpenAI 兼容的 `/v1/models` 与 `/v1/chat/completions`（含 SSE） |
 | `server/util/fetchPage.ts` | 网页抓取 + 正文抽取 + SSRF 防护 |
 
 ## 检索策略
@@ -106,4 +109,7 @@ Wiki 目录当作 vault 打开；也可以单独 `git init` 获得版本历史�
 - 网页抓取默认拒绝内网/回环地址（`ATLAS_ALLOW_PRIVATE_FETCH=1` 可放开）。
 - 所有路径参数经过 `resolveInside` 校验，禁止穿越 `data/`。
 - 上传限制 32MB；解析结果截断到 40 万字符；原始文件与抽取文本分开存放。
+- 专家 API Key 只存 SHA-256 哈希，可吊销；`/v1` 用 Bearer Key 鉴权并开放 CORS，
+  与页面登录密码体系隔离；专家停用即所有 Key 失效。
 - 扫描版 PDF 不做 OCR；旧版 Office / RTF / 图片会返回明确的 415 提示。
+- 专家 API 仅接受文本消息（不支持 tools / 图片输入），上游模型与检索预算由专家配置决定。

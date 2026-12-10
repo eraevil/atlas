@@ -31,6 +31,7 @@ Atlas 是 [Andrej Karpathy 的 LLM Wiki 方法论](https://gist.github.com/karpa
 - **模型随时换**：DeepSeek、OpenAI、Ollama、vLLM……只要兼容 `/chat/completions`。
 - **多格式资料**：PDF、Word、PPT、Excel、EPUB、ODT、HTML、Markdown、CSV、JSON、Jupyter 直接上传，原始文件一并归档。
 - **文档图片**：自动抽出文档里的插图，回答和 Wiki 页面里可以直接看到、放大、下载。
+- **专家 API**：把任意 Wiki 组合打包成「专家」，生成独立 Key，用 OpenAI 兼容接口对外提供带引用的问答。
 
 一切状态都是 `data/` 下的 Markdown 和 JSON：可以直接 `git`、`rsync`、用 Obsidian 打开。
 
@@ -181,6 +182,101 @@ Atlas 只要求接口兼容 `POST {baseUrl}/chat/completions`。常见配置：
 > 注意：图片是**展示**，不是**理解**。当前接入的文本模型看不到图片内容，只会根据文字作答；
 > 如果希望模型真正「看懂」图表，需要换成支持视觉输入的模型（可作为下一步扩展）。
 
+## 把专家开放成 API
+
+任何能调用大模型的地方（Dify、LangChain、OpenAI SDK、你自己的后端），都可以把你的知识库当成一个「模型」来用。
+
+![专家列表](docs/screenshots/experts.jpg)
+
+### 1. 创建专家
+
+侧边栏「专家 API → 新建专家」：
+
+- **挂载 Wiki**：可以只挂一个，也可以把多个场景的 Wiki 组合成「复合专家」；
+- **系统提示词**：定义角色、语气和边界（留空用全局默认）；
+- **上游模型**：选供应商和模型，留空跟随全局默认；
+- 可选：单独设置召回片段数、上下文预算，给专家更窄或更宽的资料面。
+
+保存后点「API 接入」生成 Key。Key **只显示一次**，服务端只保存 SHA-256 哈希。
+
+![API 接入与 Key](docs/screenshots/expert-api.jpg)
+
+### 2. 像调用大模型一样调用
+
+```text
+Base URL   http://<你的服务器>:8787/v1
+Model      product-research        # 专家创建时设置的模型 ID
+Header     Authorization: Bearer atlas-xxxxxxxx
+```
+
+查询可用模型：
+
+```bash
+curl http://127.0.0.1:8787/v1/models \
+  -H "Authorization: Bearer atlas-xxxx"
+```
+
+对话：
+
+```bash
+curl http://127.0.0.1:8787/v1/chat/completions \
+  -H "Authorization: Bearer atlas-xxxx" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "product-research",
+    "messages": [{"role": "user", "content": "竞品 A 和 B 的差异是什么？"}],
+    "stream": false
+  }'
+```
+
+OpenAI Python SDK 直接可用：
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://127.0.0.1:8787/v1", api_key="atlas-xxxx")
+
+resp = client.chat.completions.create(
+    model="product-research",
+    messages=[{"role": "user", "content": "用户访谈里最常提到的三个痛点？"}],
+)
+print(resp.choices[0].message.content)
+print(resp.model_dump()["atlas"]["citations"])
+```
+
+也支持 `"stream": true` 的标准 SSE 流，OpenAI SDK / Dify / LangChain 的流式调用无需改造。
+
+### 3. 响应里的引用
+
+标准 OpenAI 结构之外，多一个 `atlas` 字段（流式响应的最后一个 chunk 里也有）：
+
+```json
+{
+  "id": "chatcmpl-...",
+  "object": "chat.completion",
+  "model": "product-research",
+  "choices": [{ "index": 0, "message": { "role": "assistant", "content": "……[1]" }, "finish_reason": "stop" }],
+  "usage": { "prompt_tokens": 1200, "completion_tokens": 300, "total_tokens": 1500 },
+  "atlas": {
+    "expert": { "id": "exp_xxx", "slug": "product-research", "name": "产品调研专家" },
+    "citations": [
+      { "index": 1, "wikiName": "竞品情报", "title": "竞品 A", "heading": "定价", "excerpt": "……", "score": 8.21 }
+    ],
+    "context": { "chars": 14200, "pages": 5, "wikis": 3 }
+  }
+}
+```
+
+### 4. Key 与安全
+
+- 每个专家最多 10 个有效 Key，可单独吊销；吊销后立即失效；
+- 专家「停用」后，所有 Key 调用返回 401；
+- Key 哈希存储，界面只显示前缀；生成时请立刻保存；
+- `/v1` 使用 Bearer Key 鉴权，不走页面登录密码；不要把 Key 放进前端代码；
+- CORS 已对 `/v1` 开放，方便浏览器/低代码平台直接连接；
+- 没有内置按 Key 限流，公网部署建议在 Nginx/网关层加限流；
+- 目前是**纯文本对话接口**：不支持 tools/function calling、图片输入；上游模型由专家配置决定。
+
 ## 部署到 Linux
 
 ### 方式一：Docker Compose（推荐）
@@ -306,11 +402,12 @@ BASE=http://127.0.0.1:8787 MOCK=http://127.0.0.1:9911 npm run e2e
 server/            Express API、检索、摄入、存储、LLM 客户端
   ├── index.ts     启动入口
   ├── routes.ts    REST + SSE
+  ├── v1.ts        OpenAI 兼容的专家 API（/v1）
   ├── ingest.ts    两步摄入流水线（长文自动分段）
   ├── extract/     PDF / Office / EPUB / HTML / Notebook 解析 + 文档图片抽取
   ├── llm/         OpenAI 兼容客户端与提示词
   ├── wiki/        页面存储、BM25、上下文、体检
-  └── store/       配置、会话、上传暂存
+  └── store/       配置、会话、专家、上传暂存
 src/               React 19 SPA（Vite）
   ├── views/       对话 / Wiki / 摄入 / 体检 / 设置
   └── components/  Markdown、UI 基础组件、Sidebar
@@ -326,6 +423,7 @@ docs/              架构说明与截图
 - **旧版 Office 需转换**：`.doc` / `.ppt` / `.xls` 请另存为 OOXML（`.docx` 等）。
 - **单用户密码门禁**：适合个人或小团队自托管，不做多租户权限。
 - **答案回填 Wiki**：目前需要手动「新建页面」粘贴，后续会加一键沉淀。
+- **专家 API 无内建配额**：只有 Key 吊销和专家停用，生产环境建议在网关层做限流与审计。
 
 ## 致谢
 

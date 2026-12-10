@@ -24,12 +24,22 @@ import {
   upsertProvider,
 } from './store/config.js'
 import * as sessions from './store/sessions.js'
-import type { ChatMessage, Provider, Session, WikiPage } from './types.js'
+import type { ChatMessage, ExpertMount, Provider, RetrievalSettings, Session, WikiPage } from './types.js'
 import { ApiError, badRequest, clampNumber, openSse, route, str, strList } from './util/http.js'
 import { fetchUrl } from './util/fetchPage.js'
 import { extractBuffer, FORMATS, MAX_UPLOAD_BYTES } from './extract/index.js'
 import { getRawAsset, imagesForCitations, imagesForMountedWikis, imagesForPage, storeRawImages } from './wiki/assets.js'
 import { extractImages } from './extract/images.js'
+import {
+  createExpert,
+  createExpertKey,
+  deleteExpert,
+  getExpert,
+  listExperts,
+  publicExpert,
+  revokeExpertKey,
+  updateExpert,
+} from './store/experts.js'
 import fsp from 'node:fs/promises'
 import { discardStaged, readStaged, stageUpload } from './store/uploads.js'
 import { assertSafeSegment } from './util/fsx.js'
@@ -356,6 +366,73 @@ export function createRouter(): express.Router {
     res.json({ settings })
   }))
 
+  // ------------------------------------------------------------ experts / API
+
+  api.get('/experts', route(async (_req, res) => {
+    res.json({ experts: (await listExperts()).map(publicExpert) })
+  }))
+
+  api.get('/experts/:expertId', route(async (req, res) => {
+    res.json({ expert: publicExpert(await getExpert(req.params.expertId!)) })
+  }))
+
+  api.post('/experts', route(async (req, res) => {
+    const body = req.body as Record<string, unknown>
+    const mounts = await parseExpertMounts(body.mounts)
+    const providerId = str(body.providerId, '供应商', { max: 60, optional: true })
+    if (providerId) await getProvider(providerId)
+    const expert = await createExpert({
+      name: str(body.name, '专家名称', { max: 60 }),
+      slug: str(body.slug, '模型 ID', { max: 60, optional: true }),
+      description: str(body.description, '描述', { max: 600, optional: true }),
+      systemPrompt: str(body.systemPrompt, '系统提示词', { max: 20000, optional: true }),
+      mounts,
+      providerId: providerId || undefined,
+      model: str(body.model, '模型', { max: 120, optional: true }),
+      retrieval: parseRetrievalOverride(body.retrieval),
+      enabled: body.enabled !== false,
+      color: str(body.color, '颜色', { max: 20, optional: true }),
+    })
+    res.status(201).json({ expert: publicExpert(expert) })
+  }))
+
+  api.patch('/experts/:expertId', route(async (req, res) => {
+    const body = req.body as Record<string, unknown>
+    const patch: Record<string, unknown> = {}
+    if (body.name !== undefined) patch.name = str(body.name, '专家名称', { max: 60 })
+    if (body.slug !== undefined) patch.slug = str(body.slug, '模型 ID', { max: 60, optional: true })
+    if (body.description !== undefined) patch.description = str(body.description, '描述', { max: 600, optional: true })
+    if (body.systemPrompt !== undefined) patch.systemPrompt = str(body.systemPrompt, '系统提示词', { max: 20000, optional: true })
+    if (body.mounts !== undefined) patch.mounts = await parseExpertMounts(body.mounts)
+    if (body.providerId !== undefined) {
+      const providerId = str(body.providerId, '供应商', { max: 60, optional: true })
+      if (providerId) await getProvider(providerId)
+      patch.providerId = providerId || undefined
+    }
+    if (body.model !== undefined) patch.model = str(body.model, '模型', { max: 120, optional: true })
+    if (body.retrieval !== undefined) patch.retrieval = parseRetrievalOverride(body.retrieval)
+    if (body.enabled !== undefined) patch.enabled = body.enabled !== false
+    if (body.color !== undefined) patch.color = str(body.color, '颜色', { max: 20, optional: true })
+    const expert = await updateExpert(req.params.expertId!, patch)
+    res.json({ expert: publicExpert(expert) })
+  }))
+
+  api.delete('/experts/:expertId', route(async (req, res) => {
+    await deleteExpert(req.params.expertId!)
+    res.json({ ok: true })
+  }))
+
+  api.post('/experts/:expertId/keys', route(async (req, res) => {
+    const name = str((req.body as Record<string, unknown>)?.name, 'Key 名称', { max: 60, optional: true }) || 'default'
+    const { expert, key } = await createExpertKey(req.params.expertId!, name)
+    res.status(201).json({ expert: publicExpert(expert), key })
+  }))
+
+  api.delete('/experts/:expertId/keys/:keyId', route(async (req, res) => {
+    const expert = await revokeExpertKey(req.params.expertId!, req.params.keyId!)
+    res.json({ expert: publicExpert(expert) })
+  }))
+
   // ------------------------------------------------------------ demo / fetch
 
   api.post(
@@ -633,6 +710,32 @@ async function buildProbeProvider(body: Record<string, unknown>): Promise<Provid
     headers: body.headers && typeof body.headers === 'object' ? (body.headers as Record<string, string>) : {},
     createdAt: new Date().toISOString(),
   }
+}
+
+async function parseExpertMounts(raw: unknown): Promise<ExpertMount[]> {
+  if (!Array.isArray(raw)) return []
+  const mounts: ExpertMount[] = []
+  for (const item of raw.slice(0, 80)) {
+    const entry = item as Record<string, unknown>
+    const spaceId = typeof entry.spaceId === 'string' ? entry.spaceId : ''
+    const wikiId = typeof entry.wikiId === 'string' ? entry.wikiId : ''
+    if (!spaceId || !wikiId) continue
+    await store.getSpace(spaceId)
+    await store.getWiki(spaceId, wikiId)
+    if (!mounts.some((mount) => mount.spaceId === spaceId && mount.wikiId === wikiId)) mounts.push({ spaceId, wikiId })
+  }
+  return mounts
+}
+
+function parseRetrievalOverride(raw: unknown): Partial<RetrievalSettings> | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const body = raw as Record<string, unknown>
+  const retrieval: Partial<RetrievalSettings> = {}
+  if (body.topK !== undefined) retrieval.topK = Math.min(30, Math.max(1, Math.round(Number(body.topK) || 8)))
+  if (body.perWiki !== undefined) retrieval.perWiki = Math.min(12, Math.max(1, Math.round(Number(body.perWiki) || 4)))
+  if (body.maxChars !== undefined) retrieval.maxChars = Math.min(80000, Math.max(2000, Math.round(Number(body.maxChars) || 16000)))
+  if (body.includeIndex !== undefined) retrieval.includeIndex = body.includeIndex !== false
+  return Object.keys(retrieval).length ? retrieval : undefined
 }
 
 async function resolveModel(

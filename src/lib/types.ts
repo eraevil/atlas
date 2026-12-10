@@ -99,6 +99,7 @@ export type ChatImage = {
 
 export type Citation = {
   index: number
+  spaceId?: string
   wikiId: string
   wikiName: string
   slug: string
@@ -234,4 +235,38 @@ export type IngestState = {
   pages: { title: string; status: 'start' | 'done' | 'error'; slug?: string; action?: string; message?: string }[]
   done?: { summary: string; pages: { slug: string; title: string; action: string }[]; warnings: string[]; notes?: string[] }
   error?: string
+}
+
+
+export type ExpertMount = {
+  spaceId: string
+  wikiId: string
+}
+
+export type ExpertKey = {
+  id: string
+  name: string
+  prefix: string
+  createdAt: string
+  lastUsedAt?: string
+  requests: number
+  revoked?: boolean
+}
+
+export type Expert = {
+  id: string
+  slug: string
+  name: string
+  description: string
+  systemPrompt: string
+  mounts: ExpertMount[]
+  providerId?: string
+  model?: string
+  retrieval?: Partial<RetrievalSettings>
+  enabled: boolean
+  color: string
+  createdAt: string
+  updatedAt: string
+  keys: ExpertKey[]
+  stats: { requests: number; lastUsedAt?: string }
 }
