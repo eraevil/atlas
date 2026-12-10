@@ -20,7 +20,7 @@ import { ImageGallery } from '../components/ImageGallery'
 import { useToast } from '../components/Toast'
 import { Button, EmptyState, IconButton, Modal } from '../components/ui'
 import type { ChatImage, ChatMessage, Citation, SessionSummary, Space } from '../lib/types'
-import { cn, formatDateTime, relativeTime } from '../lib/utils'
+import { clientId, cn, formatDateTime, relativeTime } from '../lib/utils'
 
 type Pending = { content: string; reasoning: string; citations: Citation[] }
 
@@ -214,7 +214,7 @@ export function ChatView({
     setQuestion('')
     if (textareaRef.current) textareaRef.current.style.height = 'auto'
     const userMessage: ChatMessage = {
-      id: crypto.randomUUID(),
+      id: clientId(),
       role: 'user',
       content: text,
       createdAt: new Date().toISOString(),
@@ -269,7 +269,7 @@ export function ChatView({
             } else if (event === 'error') {
               finished = true
               const message: ChatMessage = {
-                id: String(payload.messageId ?? crypto.randomUUID()),
+                id: String(payload.messageId ?? clientId()),
                 role: 'assistant',
                 content: contentRef.current || String(payload.message ?? '生成失败'),
                 reasoning: reasoningRef.current || undefined,
@@ -301,7 +301,7 @@ export function ChatView({
           setMessages((prev) => [
             ...prev,
             {
-              id: crypto.randomUUID(),
+              id: clientId(),
               role: 'assistant',
               content: contentRef.current,
               citations: citationsRef.current,

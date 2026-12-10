@@ -23,7 +23,7 @@ import { useToast } from '../components/Toast'
 import { Badge, Button, Field, IconButton, Input, Modal, Segmented, Select, Textarea } from '../components/ui'
 import type { ExtractMeta, IngestState, RawSource, Space } from '../lib/types'
 import { navigate, spacePath } from '../lib/router'
-import { cn, formatDateTime } from '../lib/utils'
+import { clientId, cn, formatDateTime } from '../lib/utils'
 
 type SourceTab = 'file' | 'paste' | 'url'
 
@@ -151,7 +151,7 @@ export function IngestView({ space, defaultWikiId }: { space: Space; defaultWiki
   }
 
   const queueExtract = (file: File) => {
-    const id = crypto.randomUUID()
+    const id = clientId()
     setQueue((prev) => [...prev, { id, name: file.name, size: file.size, status: 'extracting' }])
     // Parse queued files one at a time: big PDFs are memory hungry.
     extractChain.current = extractChain.current.then(async () => {
