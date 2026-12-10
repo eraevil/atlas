@@ -1,7 +1,18 @@
 import { useEffect, useRef } from 'react'
 import { useRoute } from '../lib/router'
 
-type Star = { x: number; y: number; r: number; phase: number; depth: number; hue: 'white' | 'cyan' | 'amber' }
+type Star = {
+  x: number
+  y: number
+  r: number
+  phase: number
+  depth: number
+  hue: 'white' | 'cyan' | 'amber'
+  baseAlpha: number
+  speed: number
+  glintSpeed: number
+  glintPhase: number
+}
 type Meteor = { x: number; y: number; vx: number; vy: number; life: number; max: number }
 type Dust = { x: number; y: number; vx: number; vy: number; r: number; alpha: number; phase: number }
 
@@ -50,6 +61,10 @@ export function CosmicBackdrop() {
           phase: Math.random() * Math.PI * 2,
           depth: 0.2 + Math.random() * 0.8,
           hue: roll < 0.05 ? 'amber' : roll < 0.17 ? 'cyan' : 'white',
+          baseAlpha: 0.25 + Math.random() * 0.5,
+          speed: 0.0004 + Math.random() * 0.0018,
+          glintSpeed: 0.00018 + Math.random() * 0.001,
+          glintPhase: Math.random() * Math.PI * 2,
         }
       })
       const dustCount = Math.round(Math.min(46, Math.max(22, (width * height) / 26000)))
@@ -101,19 +116,22 @@ export function CosmicBackdrop() {
 
       ctx.globalCompositeOperation = 'lighter'
       for (const star of stars) {
-        const twinkle = 0.55 + Math.sin(time / (900 + star.depth * 1100) + star.phase) * 0.45
-        const alpha = (0.08 + star.depth * 0.5) * (0.5 + twinkle * 0.5)
+        const twinkle = 0.5 + 0.5 * Math.sin(time * star.speed + star.phase)
+        const glint = Math.pow(Math.max(0, Math.sin(time * star.glintSpeed + star.glintPhase)), 24)
+        const alpha = Math.min(0.86, star.baseAlpha * (0.32 + star.depth * 0.45 + twinkle * 0.45 + glint * 0.75))
+        const scale = 0.68 + twinkle * 0.48 + glint * 0.85
+        const radius = Math.max(0.45, star.r * scale)
         ctx.fillStyle = color(star.hue, alpha)
-        if (star.r < 0.8) {
+        if (radius < 0.8) {
           ctx.fillRect(star.x, star.y, 1, 1)
         } else {
           ctx.beginPath()
-          ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2)
+          ctx.arc(star.x, star.y, radius, 0, Math.PI * 2)
           ctx.fill()
         }
-        if (star.depth > 0.72 && twinkle > 0.86) {
-          const flare = 2 + star.r * 2.4
-          ctx.strokeStyle = color(star.hue, alpha * 0.28)
+        if (glint > 0.18 && radius > 0.7) {
+          const flare = 2.2 + radius * 2.6
+          ctx.strokeStyle = color(star.hue, alpha * 0.25)
           ctx.lineWidth = 0.55
           ctx.beginPath()
           ctx.moveTo(star.x - flare, star.y)
@@ -122,11 +140,10 @@ export function CosmicBackdrop() {
           ctx.lineTo(star.x, star.y + flare)
           ctx.stroke()
         }
-        if (star.depth > 0.94 && star.r > 1) {
-          const pulse = (Math.sin(time / (1500 + star.phase * 200)) + 1) / 2
-          ctx.fillStyle = color(star.hue, 0.05 + pulse * 0.08)
+        if (glint > 0.08 && star.r > 1) {
+          ctx.fillStyle = color(star.hue, 0.025 + glint * 0.07)
           ctx.beginPath()
-          ctx.arc(star.x, star.y, star.r * (3 + pulse * 3), 0, Math.PI * 2)
+          ctx.arc(star.x, star.y, radius * (3 + glint * 4), 0, Math.PI * 2)
           ctx.fill()
         }
       }

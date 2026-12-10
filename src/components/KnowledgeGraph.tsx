@@ -30,7 +30,18 @@ type LinkEdge = { a: number; b: number; kind: 'tree' | 'link'; phase: number; so
 
 type HaloParticle = { dir: Vec3; radius: number; phase: number; speed: number; size: number; alpha: number; white: boolean }
 
-type Star = { x: number; y: number; r: number; phase: number; depth: number; hue: 'white' | 'cyan' | 'amber' }
+type Star = {
+  x: number
+  y: number
+  r: number
+  phase: number
+  depth: number
+  hue: 'white' | 'cyan' | 'amber'
+  baseAlpha: number
+  speed: number
+  glintSpeed: number
+  glintPhase: number
+}
 type Meteor = { x: number; y: number; vx: number; vy: number; life: number; max: number }
 
 const TAU = Math.PI * 2
@@ -361,6 +372,10 @@ export function KnowledgeGraph({ data, onOpen }: { data: GraphData | null; onOpe
           phase: Math.random() * TAU,
           depth: 0.2 + Math.random() * 0.8,
           hue,
+          baseAlpha: 0.28 + Math.random() * 0.5,
+          speed: 0.0004 + Math.random() * 0.0017,
+          glintSpeed: 0.00016 + Math.random() * 0.00095,
+          glintPhase: Math.random() * TAU,
         }
       })
       meteors = []
@@ -413,20 +428,22 @@ export function KnowledgeGraph({ data, onOpen }: { data: GraphData | null; onOpe
         const shift = star.depth * 6
         const x = star.x + parallax.x * shift
         const y = star.y + parallax.y * shift
-        const twinkle = 0.55 + Math.sin(time / (750 + star.depth * 900) + star.phase) * 0.45
-        const alpha = (0.1 + star.depth * 0.58) * (0.55 + twinkle * 0.45)
+        const twinkle = 0.5 + 0.5 * Math.sin(time * star.speed + star.phase)
+        const glint = Math.pow(Math.max(0, Math.sin(time * star.glintSpeed + star.glintPhase)), 24)
+        const alpha = Math.min(0.9, star.baseAlpha * (0.35 + star.depth * 0.5 + twinkle * 0.45 + glint * 0.8))
+        const radius = Math.max(0.45, star.r * (0.7 + twinkle * 0.48 + glint * 0.9))
         ctx.fillStyle = starColor(star.hue, alpha)
-        if (star.r < 0.8) {
+        if (radius < 0.8) {
           ctx.fillRect(x, y, 1, 1)
         } else {
           ctx.beginPath()
-          ctx.arc(x, y, star.r, 0, TAU)
+          ctx.arc(x, y, radius, 0, TAU)
           ctx.fill()
         }
-        if (star.depth > 0.88 && twinkle > 0.8) {
-          ctx.strokeStyle = starColor(star.hue, alpha * 0.4)
+        if (glint > 0.18 && radius > 0.7) {
+          ctx.strokeStyle = starColor(star.hue, alpha * 0.35)
           ctx.lineWidth = 0.6
-          const flare = 2.5 + star.r * 2.5
+          const flare = 2.5 + radius * 2.5
           ctx.beginPath()
           ctx.moveTo(x - flare, y)
           ctx.lineTo(x + flare, y)
