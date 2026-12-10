@@ -208,8 +208,20 @@ export type SearchHit = {
   score: number
 }
 
+export type SiteConfig = {
+  name: string
+  tagline: string
+  homeTitle: string
+  homeSubtitle: string
+  description: string
+  copyright: string
+  icp: string
+  contactEmail: string
+}
+
 export type Bootstrap = {
-  app: { name: string; version: string; authRequired: boolean; dataDir: string; nodeEnv: string }
+  app: { name: string; version: string; authRequired: boolean; nodeEnv: string }
+  site: SiteConfig
   spaces: Space[]
   providers: Provider[]
   settings: Settings

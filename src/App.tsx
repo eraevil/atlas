@@ -4,6 +4,7 @@ import { AppProvider, useApp } from './lib/app-context'
 import { navigate, spacePath, useRoute } from './lib/router'
 import { ToastProvider } from './components/Toast'
 import { Sidebar } from './components/Sidebar'
+import { CosmicBackdrop } from './components/CosmicBackdrop'
 import { CreateSpaceModal } from './components/CreateSpaceModal'
 import { Button, IconButton } from './components/ui'
 import { LoginView } from './views/LoginView'
@@ -11,6 +12,7 @@ import { WelcomeView } from './views/WelcomeView'
 import { SpacePage } from './views/SpacePage'
 import { SettingsView } from './views/SettingsView'
 import { ExpertsView } from './views/ExpertsView'
+import { AdminView } from './views/AdminView'
 import { HomeView } from './views/HomeView'
 
 export default function App() {
@@ -32,6 +34,18 @@ function Shell() {
   useEffect(() => {
     setSidebarOpen(false)
   }, [route])
+
+  useEffect(() => {
+    if (!data?.site) return
+    document.title = data.site.name
+    let meta = document.querySelector('meta[name="description"]')
+    if (!meta) {
+      meta = document.createElement('meta')
+      meta.setAttribute('name', 'description')
+      document.head.appendChild(meta)
+    }
+    meta.setAttribute('content', data.site.description || '')
+  }, [data?.site])
 
   useEffect(() => {
     if (!data) return
@@ -57,6 +71,22 @@ function Shell() {
         title="专家 API"
       >
         <ExpertsView />
+      </ShellFrame>
+    )
+  }
+
+  if (route.name === 'admin') {
+    return (
+      <ShellFrame
+        activeSpaceId={undefined}
+        sidebarOpen={sidebarOpen}
+        setSidebarOpen={setSidebarOpen}
+        onCreate={() => setCreateOpen(true)}
+        createOpen={createOpen}
+        closeCreate={() => setCreateOpen(false)}
+        title="系统管理"
+      >
+        <AdminView />
       </ShellFrame>
     )
   }
@@ -156,6 +186,7 @@ function ShellFrame({
 }) {
   return (
     <div className="app">
+      <CosmicBackdrop />
       <Sidebar activeSpaceId={activeSpaceId} onCreate={onCreate} open={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <main className="main">
         <div className="mobile-bar">

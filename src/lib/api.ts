@@ -13,6 +13,7 @@ import type {
   Expert,
   ExtractResult,
   GraphData,
+  SiteConfig,
   Session,
   SessionSummary,
   Settings,
@@ -185,6 +186,7 @@ export const api = {
     `/api/spaces/${encodeURIComponent(spaceId)}/wikis/${encodeURIComponent(wikiId)}/raw/${encodeURIComponent(rawId)}/file`,
 
   graph: () => request<GraphData>('/graph'),
+  updateSite: (patch: Partial<SiteConfig>) => request<{ site: SiteConfig }>('/site', { method: 'PATCH', body: JSON.stringify(patch) }),
   experts: () => request<{ experts: Expert[] }>('/experts'),
   createExpert: (body: Record<string, unknown>) => request<{ expert: Expert }>('/experts', json(body)),
   updateExpert: (id: string, body: Record<string, unknown>) =>

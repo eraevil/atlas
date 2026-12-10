@@ -492,7 +492,7 @@ export function WikiView({
                   <div className="wiki-side-card">
                     <span className="pane-label">位置</span>
                     <code className="path-code">
-                      {data?.app.dataDir}/spaces/{space.id}/wikis/{currentWiki.id}
+                      data/spaces/{space.id}/wikis/{currentWiki.id}
                     </code>
                   </div>
                 </aside>

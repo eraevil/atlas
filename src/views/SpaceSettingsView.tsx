@@ -100,7 +100,7 @@ export function SpaceSettingsView({ space }: { space: Space }) {
               保存
             </Button>
             <code className="path-code">
-              {data?.app.dataDir}/spaces/{space.id}
+              data/spaces/{space.id}
             </code>
           </div>
         </div>

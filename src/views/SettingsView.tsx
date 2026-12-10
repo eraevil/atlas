@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
   Check,
-  Copy,
   Cpu,
   Database,
   KeyRound,
@@ -82,16 +81,6 @@ export function SettingsView() {
       toast('供应商已删除', 'success')
     } catch (err) {
       toast(errorMessage(err), 'error')
-    }
-  }
-
-  const copyPath = async () => {
-    if (!data) return
-    try {
-      await navigator.clipboard.writeText(data.app.dataDir)
-      toast('数据目录已复制', 'success')
-    } catch {
-      toast('复制失败', 'error')
     }
   }
 
@@ -333,16 +322,13 @@ export function SettingsView() {
         <div className="section-head">
           <div>
             <h2>运行信息</h2>
-            <p>Atlas 的所有状态都在数据目录里，拷贝即可迁移。</p>
+            <p>所有状态都在项目内的 data/ 目录里，拷贝即可迁移。</p>
           </div>
         </div>
         <div className="card info-card">
           <div className="info-row">
             <span className="info-label"><Database size={14} /> 数据目录</span>
-            <code className="path-code">{data?.app.dataDir}</code>
-            <IconButton label="复制路径" onClick={copyPath}>
-              <Copy size={13} />
-            </IconButton>
+            <code className="path-code">data/</code>
           </div>
           <div className="info-row">
             <span className="info-label"><ShieldCheck size={14} /> 访问保护</span>

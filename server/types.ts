@@ -27,10 +27,22 @@ export type Settings = {
   systemPrompt: string
 }
 
+export type SiteConfig = {
+  name: string
+  tagline: string
+  homeTitle: string
+  homeSubtitle: string
+  description: string
+  copyright: string
+  icp: string
+  contactEmail: string
+}
+
 export type Config = {
   version: number
   providers: Provider[]
   settings: Settings
+  site: SiteConfig
 }
 
 export type SpaceMeta = {

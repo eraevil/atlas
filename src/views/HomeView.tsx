@@ -52,8 +52,13 @@ export function HomeView({ onCreate }: { onCreate: () => void }) {
 
           <div className="home-hero-inner">
             <div className="home-hero-content">
-              <h1>你的知识库</h1>
-              <p className="home-lede">把资料整理成按场景组织的 Wiki。</p>
+              <div className="home-heading">
+                <h1>{data?.site.homeTitle || '你的知识库'}</h1>
+                <span className="home-heading-rule" aria-hidden="true" />
+                <p className="home-subtitle">
+                  {data?.site.homeSubtitle || '把资料整理成按场景组织的 Wiki。'}
+                </p>
+              </div>
 
               <div className="home-actions">
                 <Button
@@ -93,6 +98,13 @@ export function HomeView({ onCreate }: { onCreate: () => void }) {
               </div>
             </div>
           </div>
+
+          {(data?.site.copyright || data?.site.icp) && (
+            <div className="home-legal">
+              {data?.site.copyright && <span>{data.site.copyright}</span>}
+              {data?.site.icp && <span>{data.site.icp}</span>}
+            </div>
+          )}
         </div>
       </section>
     </div>

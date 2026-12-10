@@ -103,7 +103,7 @@ export function WelcomeView({ onCreate }: { onCreate: () => void }) {
 
         <div className="welcome-foot">
           <BookOpen size={13} />
-          方法论来自 Andrej Karpathy 的「LLM Wiki」 · 数据目录 {data?.app.dataDir}
+          方法论来自 Andrej Karpathy 的「LLM Wiki」 · 本地数据目录 data/
         </div>
       </div>
     </div>

@@ -1,4 +1,4 @@
-import { Database, LayoutDashboard, Plus, Settings2, Webhook, X } from 'lucide-react'
+import { LayoutDashboard, Plus, Settings2, SlidersHorizontal, Webhook, X } from 'lucide-react'
 import { useApp } from '../lib/app-context'
 import { navigate, spacePath, useRoute } from '../lib/router'
 import type { Space } from '../lib/types'
@@ -37,8 +37,8 @@ export function Sidebar({
           <button type="button" className="brand-main" onClick={goHome} title="返回首页">
             <img src="/atlas.svg" alt="" width={28} height={28} />
             <div className="brand-text">
-              <strong>Atlas</strong>
-              <span>LLM WIKI</span>
+              <strong>{data.site.name}</strong>
+              <span>{data.site.tagline || 'LLM WIKI'}</span>
             </div>
           </button>
           <IconButton label="关闭菜单" className="sidebar-close" onClick={onClose}>
@@ -113,11 +113,24 @@ export function Sidebar({
             <Settings2 size={15} />
             模型与设置
           </button>
-          <div className="foot-meta" title={data.app.dataDir}>
-            <Database size={12} />
-            <span className="ellipsis">{data.app.dataDir}</span>
-          </div>
+          <button
+            type="button"
+            className={cn('foot-link', route.name === 'admin' && 'is-active')}
+            onClick={() => {
+              navigate('#/admin')
+              onClose()
+            }}
+          >
+            <SlidersHorizontal size={15} />
+            系统管理
+          </button>
           <div className="foot-version">v{data.app.version} · self-hosted</div>
+          {route.name !== 'home' && (data.site.copyright || data.site.icp) && (
+            <div className="foot-legal">
+              {data.site.copyright && <span>{data.site.copyright}</span>}
+              {data.site.icp && <span>{data.site.icp}</span>}
+            </div>
+          )}
         </div>
       </aside>
     </>

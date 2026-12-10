@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { env } from '../env.js'
-import type { Config, Provider, PublicProvider, RetrievalSettings, Settings } from '../types.js'
+import type { Config, Provider, PublicProvider, RetrievalSettings, Settings, SiteConfig } from '../types.js'
 import { ensureDir, readJson, shortId, writeJsonAtomic } from '../util/fsx.js'
 import { badRequest } from '../util/http.js'
 
@@ -18,6 +18,31 @@ export const DEFAULT_SYSTEM_PROMPT = `你是 Atlas，一个严谨的个人知识
 4. 用与用户提问相同的语言回答。回答保持简洁，不要复述资料原文。
 5. 如果发现 Wiki 中互相矛盾的说法，指出矛盾并标明各自的来源编号。`
 
+export const DEFAULT_SITE: SiteConfig = {
+  name: env.appName || 'Atlas',
+  tagline: 'LLM WIKI',
+  homeTitle: '你的知识库',
+  homeSubtitle: '把资料整理成按场景组织的 Wiki。',
+  description: '本地优先、按场景组织的 Wiki 知识库。',
+  copyright: `© ${new Date().getFullYear()} Atlas`,
+  icp: '',
+  contactEmail: '',
+}
+
+function normalizeSite(raw: Partial<SiteConfig>): SiteConfig {
+  const clean = (value: unknown, max: number) => String(value ?? '').trim().slice(0, max)
+  return {
+    name: clean(raw.name, 40) || DEFAULT_SITE.name,
+    tagline: clean(raw.tagline, 40),
+    homeTitle: clean(raw.homeTitle, 40) || DEFAULT_SITE.homeTitle,
+    homeSubtitle: clean(raw.homeSubtitle, 120),
+    description: clean(raw.description, 300),
+    copyright: clean(raw.copyright, 200),
+    icp: clean(raw.icp, 60),
+    contactEmail: clean(raw.contactEmail, 120),
+  }
+}
+
 export function defaultConfig(): Config {
   return {
     version: 1,
@@ -28,6 +53,7 @@ export function defaultConfig(): Config {
       retrieval: { topK: 8, maxChars: 16000, perWiki: 4, includeIndex: true },
       systemPrompt: DEFAULT_SYSTEM_PROMPT,
     },
+    site: { ...DEFAULT_SITE },
   }
 }
 
@@ -48,6 +74,7 @@ export async function loadConfig(): Promise<Config> {
       retrieval: { ...base.settings.retrieval, ...(raw.settings?.retrieval ?? {}) },
       systemPrompt: raw.settings?.systemPrompt || base.settings.systemPrompt,
     },
+    site: normalizeSite({ ...DEFAULT_SITE, ...(raw.site ?? {}) }),
   }
   return cache
 }
@@ -154,6 +181,13 @@ export async function deleteProvider(id: string): Promise<void> {
     cfg.settings.defaultModel = cfg.providers[0]?.defaultModel
   }
   await saveConfig(cfg)
+}
+
+export async function updateSite(patch: Partial<SiteConfig>): Promise<SiteConfig> {
+  const cfg = await loadConfig()
+  cfg.site = normalizeSite({ ...cfg.site, ...patch })
+  await saveConfig(cfg)
+  return cfg.site
 }
 
 export async function updateSettings(

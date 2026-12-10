@@ -6842,3 +6842,252 @@ kbd {
     font-size: 18px;
   }
 }
+
+/* Home heading lockup + legal line */
+.home-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 15px;
+}
+
+.home-heading-rule {
+  width: 46px;
+  height: 1px;
+  background: linear-gradient(90deg, var(--accent), rgba(226, 180, 92, 0));
+}
+
+.home-subtitle {
+  margin: 0;
+  max-width: 480px;
+  color: #96a4b2;
+  font-size: 15px;
+  line-height: 1.8;
+}
+
+.home-legal {
+  position: absolute;
+  z-index: 4;
+  left: 72px;
+  bottom: 24px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 42%;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  color: #4f5c69;
+  pointer-events: none;
+}
+
+.home-legal span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Sidebar legal + brand truncation */
+.brand-text {
+  min-width: 0;
+}
+
+.brand-text strong,
+.brand-text span {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.foot-legal {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: 8px;
+  line-height: 1.5;
+  color: #4b505a;
+}
+
+.foot-legal span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* System management */
+.admin-grid .field-full {
+  grid-column: 1 / -1;
+}
+
+.admin-preview {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 760px;
+  padding: 20px;
+  overflow: hidden;
+  background:
+    radial-gradient(600px 260px at 78% 30%, rgba(90, 200, 235, 0.08), transparent 70%),
+    #080b0f;
+}
+
+.admin-preview-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-preview-logo {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: linear-gradient(145deg, #f0c96b, #c7943d);
+  color: #15110a;
+  font-family: var(--serif);
+  font-size: 17px;
+}
+
+.admin-preview-brand > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.admin-preview-brand strong {
+  font-size: 13px;
+  color: #e9eef4;
+  font-weight: 500;
+}
+
+.admin-preview-brand span {
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.12em;
+  color: #6c7a89;
+}
+
+.admin-preview-hero {
+  padding: 8px 0;
+}
+
+.admin-preview-hero h3 {
+  font-family: var(--serif);
+  font-size: 34px;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  color: #f2efe6;
+}
+
+.admin-preview-hero p {
+  margin-top: 10px;
+  color: #92a0ae;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.admin-preview-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+  font-family: var(--mono);
+  font-size: 8.5px;
+  color: #5e6b79;
+}
+
+@media (max-width: 1150px) {
+  .home-legal {
+    display: none;
+  }
+  .home-heading {
+    gap: 13px;
+  }
+  .home-subtitle {
+    font-size: 13.5px;
+    max-width: 520px;
+  }
+}
+
+@media (max-width: 640px) {
+  .home-heading-rule {
+    width: 38px;
+  }
+  .home-subtitle {
+    font-size: 12.5px;
+    max-width: 340px;
+  }
+}
+
+/* ============================================================
+   App-wide cosmic backdrop
+   ============================================================ */
+.app {
+  position: relative;
+  isolation: isolate;
+}
+
+.app-cosmos {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.sidebar {
+  position: relative;
+  z-index: 2;
+  background: linear-gradient(180deg, rgba(13, 15, 18, 0.9) 0%, rgba(10, 11, 13, 0.86) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.main {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+}
+
+.main-view {
+  background: transparent;
+}
+
+.page-side,
+.chat-rail,
+.ingest-side {
+  background: rgba(9, 12, 16, 0.64);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.page-pane {
+  background:
+    radial-gradient(ellipse 980px 720px at 52% 16%, rgba(7, 9, 13, 0.64), rgba(7, 9, 13, 0.24) 58%, transparent 82%);
+}
+
+.settings-scroll,
+.experts-page {
+  background:
+    radial-gradient(ellipse 1000px 760px at 50% 10%, rgba(7, 9, 13, 0.6), rgba(7, 9, 13, 0.2) 62%, transparent 86%);
+}
+
+.space-head {
+  background: linear-gradient(180deg, rgba(8, 10, 14, 0.7), rgba(8, 10, 14, 0.16));
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.mobile-bar {
+  background: rgba(7, 9, 13, 0.82);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}

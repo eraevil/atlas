@@ -21,6 +21,7 @@ import {
   loadConfig,
   publicProvider,
   updateSettings,
+  updateSite,
   upsertProvider,
 } from './store/config.js'
 import * as sessions from './store/sessions.js'
@@ -89,12 +90,12 @@ export function createRouter(): express.Router {
         name: env.appName,
         version: env.version,
         authRequired: authEnabled(),
-        dataDir: env.dataDir,
         nodeEnv: env.nodeEnv,
       },
       spaces,
       providers,
       settings: config.settings,
+      site: config.site,
       formats: FORMATS,
     })
   }))
@@ -348,6 +349,21 @@ export function createRouter(): express.Router {
   api.get('/providers/:providerId/models', route(async (req, res) => {
     const provider = await getProvider(req.params.providerId!)
     res.json({ models: await listModels(provider) })
+  }))
+
+  api.patch('/site', route(async (req, res) => {
+    const body = req.body as Record<string, unknown>
+    const site = await updateSite({
+      name: body.name === undefined ? undefined : String(body.name),
+      tagline: body.tagline === undefined ? undefined : String(body.tagline),
+      homeTitle: body.homeTitle === undefined ? undefined : String(body.homeTitle),
+      homeSubtitle: body.homeSubtitle === undefined ? undefined : String(body.homeSubtitle),
+      description: body.description === undefined ? undefined : String(body.description),
+      copyright: body.copyright === undefined ? undefined : String(body.copyright),
+      icp: body.icp === undefined ? undefined : String(body.icp),
+      contactEmail: body.contactEmail === undefined ? undefined : String(body.contactEmail),
+    })
+    res.json({ site })
   }))
 
   api.patch('/settings', route(async (req, res) => {
