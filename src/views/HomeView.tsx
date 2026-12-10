@@ -1,20 +1,9 @@
 import { useEffect, useState } from 'react'
-import {
-  ArrowRight,
-  BrainCircuit,
-  ChevronRight,
-  Database,
-  KeyRound,
-  Layers,
-  Plus,
-  Sparkles,
-  Webhook,
-} from 'lucide-react'
+import { ArrowRight, BrainCircuit, ChevronRight, KeyRound, Layers, Plus, Sparkles, Webhook } from 'lucide-react'
 import { api } from '../lib/api'
 import { useApp } from '../lib/app-context'
 import { navigate, spacePath } from '../lib/router'
 import type { Expert, GraphData, GraphNode } from '../lib/types'
-import { Button } from '../components/ui'
 import { KnowledgeGraph } from '../components/KnowledgeGraph'
 import { relativeTime } from '../lib/utils'
 
@@ -55,20 +44,20 @@ export function HomeView({ onCreate }: { onCreate: () => void }) {
   return (
     <div className="home">
       <section className="home-hero">
-        <div className="home-aurora" aria-hidden="true" />
-        <KnowledgeGraph data={graph} onOpen={openNode} />
-        <div className="home-hero-grid" />
-        <div className="home-scanline" />
-        <div className="home-hero-inner">
-          <div className="home-hero-content">
-            <h1>你的知识库</h1>
-            <p className="home-lede">把资料整理成按场景组织的 Wiki。</p>
+        <div className="home-stage">
+          <div className="home-aurora" aria-hidden="true" />
+          <KnowledgeGraph data={graph} onOpen={openNode} />
+          <div className="home-hero-grid" />
+          <div className="home-scanline" />
+
+          <div className="home-hero-inner">
+            <div className="home-hero-content">
+              <h1>你的知识库</h1>
+              <p className="home-lede">把资料整理成按场景组织的 Wiki。</p>
+            </div>
           </div>
-        </div>
 
-
-        <div className="home-dock">
-          <div className="home-stats home-dock-stats">
+          <div className="home-center-stats">
             <div className="home-stat">
               <b>{spaces.length}</b>
               <span>场景</span>
@@ -86,160 +75,114 @@ export function HomeView({ onCreate }: { onCreate: () => void }) {
               <span>专家</span>
             </div>
           </div>
-          <div className="home-dock-actions">
-            <Button variant="primary" icon={<Plus size={15} />} onClick={onCreate}>
-              新建场景
-            </Button>
-            <Button icon={<Webhook size={15} />} onClick={() => navigate('#/experts')}>
-              专家 API
-            </Button>
-          </div>
         </div>
-      </section>
 
-      <div className="home-body">
-        <section className="home-section">
-          <div className="home-section-head">
-            <div>
-              <h2>场景</h2>
-              <p>按使用情境组织 Wiki；进入后可以对话、摄入和配置。</p>
+        <div className="home-rails">
+          <aside className="home-rail home-rail-left">
+            <div className="rail-head">
+              <h2>场景 <span className="rail-count">{spaces.length}</span></h2>
+              <button type="button" className="rail-action" onClick={onCreate}>
+                <Plus size={12} /> 新建
+              </button>
             </div>
-            <button type="button" className="link-btn" onClick={onCreate}>
-              + 新建场景
-            </button>
-          </div>
-
-          <div className="home-space-grid">
-            {spaces.map((space) => (
-              <button
-                key={space.id}
-                type="button"
-                className="home-space-card"
-                onClick={() => navigate(spacePath(space.id, 'chat'))}
-              >
-                <div className="home-space-top">
-                  <span className="home-space-mark" style={{ background: space.color }}>
+            <div className="rail-scroll">
+              {spaces.map((space) => (
+                <button
+                  key={space.id}
+                  type="button"
+                  className="rail-scene"
+                  onClick={() => navigate(spacePath(space.id, 'chat'))}
+                >
+                  <span className="rail-scene-mark" style={{ background: space.color }}>
                     {space.name.slice(0, 1)}
                   </span>
-                  <div className="home-space-title">
-                    <h3>{space.name}</h3>
-                    <p>{space.description || '还没有描述'}</p>
-                  </div>
-                  <ChevronRight size={16} className="home-space-arrow" />
-                </div>
-
-                <div className="home-space-wikis">
-                  {space.wikis.slice(0, 4).map((wiki) => (
-                    <span key={wiki.id} className="home-wiki-chip">
-                      <span className="mount-dot" style={{ background: wiki.color }} />
-                      {wiki.name}
+                  <span className="rail-scene-body">
+                    <span className="rail-scene-title">{space.name}</span>
+                    <span className="rail-scene-desc">{space.description || '还没有描述'}</span>
+                    <span className="rail-scene-meta">
+                      {space.wikis.length} wiki · {space.pageCount} 页 · {relativeTime(space.updatedAt)}
                     </span>
-                  ))}
-                  {space.wikis.length > 4 && <span className="home-wiki-chip">+{space.wikis.length - 4}</span>}
-                </div>
-
-                <div className="home-space-meta">
-                  <span>
-                    <Layers size={11} /> {space.wikis.length} wiki
                   </span>
-                  <span>{space.pageCount} 页</span>
-                  <span className="home-space-time">{relativeTime(space.updatedAt)}</span>
-                </div>
-              </button>
-            ))}
-
-            <button type="button" className="home-space-card is-new" onClick={onCreate}>
-              <Plus size={20} />
-              <strong>新建场景</strong>
-              <span>工作、读论文、产品调研……</span>
-            </button>
-          </div>
-        </section>
-
-        <div className="home-columns">
-          <section className="home-section">
-            <div className="home-section-head">
-              <div>
-                <h2>专家 API</h2>
-                <p>把场景里的 Wiki 组合成专家，用 OpenAI 兼容接口对外提供问答。</p>
-              </div>
-              <button type="button" className="link-btn" onClick={() => navigate('#/experts')}>
-                管理专家
-              </button>
-            </div>
-
-            {experts.length === 0 ? (
-              <div className="home-expert-empty">
-                <BrainCircuit size={18} />
-                <div>
-                  <strong>还没有专家</strong>
-                  <span>创建专家后可以拿到独立的 API Key 和 Base URL。</span>
-                </div>
-                <Button size="sm" onClick={() => navigate('#/experts')} icon={<ArrowRight size={13} />}>
-                  去创建
-                </Button>
-              </div>
-            ) : (
-              <div className="home-expert-list">
-                {experts.slice(0, 4).map((expert) => (
-                  <button key={expert.id} type="button" className="home-expert-row" onClick={() => navigate('#/experts')}>
-                    <span className="expert-mark" style={{ background: expert.color }}>
-                      <BrainCircuit size={14} />
-                    </span>
-                    <span className="home-expert-text">
-                      <strong>{expert.name}</strong>
-                      <code>{expert.slug}</code>
-                    </span>
-                    <span className="home-expert-meta">
-                      <KeyRound size={10} /> {expert.keys.filter((key) => !key.revoked).length}
-                    </span>
-                    <ChevronRight size={14} />
-                  </button>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section className="home-section">
-            <div className="home-section-head">
-              <div>
-                <h2>接下来</h2>
-                <p>从这里开始维护你的知识库。</p>
-              </div>
-            </div>
-            <div className="home-next">
-              <button type="button" className="home-next-row" onClick={() => navigate('#/settings')}>
-                <span className="home-next-icon"><Sparkles size={14} /></span>
-                <span><strong>配置模型</strong><small>接入 DeepSeek / OpenAI / Ollama</small></span>
-                <ArrowRight size={13} />
-              </button>
-              {spaces[0] && (
-                <button
-                  type="button"
-                  className="home-next-row"
-                  onClick={() => navigate(spacePath(spaces[0].id, 'ingest'))}
-                >
-                  <span className="home-next-icon"><Layers size={14} /></span>
-                  <span><strong>摄入第一份资料</strong><small>PDF、Word、网页都可以</small></span>
-                  <ArrowRight size={13} />
+                  <ChevronRight size={14} className="rail-scene-arrow" />
                 </button>
-              )}
-              <button type="button" className="home-next-row" onClick={() => navigate('#/experts')}>
-                <span className="home-next-icon"><Webhook size={14} /></span>
-                <span><strong>开放专家 API</strong><small>给别人一个 Base URL 和 Key</small></span>
-                <ArrowRight size={13} />
+              ))}
+              <button type="button" className="rail-new" onClick={onCreate}>
+                <Plus size={14} />
+                新建场景
               </button>
             </div>
-          </section>
-        </div>
+          </aside>
 
-        <footer className="home-foot">
-          <Database size={12} />
-          <span>{data?.app.dataDir}</span>
-          <span className="home-foot-sep">·</span>
-          <span>v{data?.app.version}</span>
-        </footer>
-      </div>
+          <aside className="home-rail home-rail-right">
+            <div className="rail-scroll">
+              <div className="rail-head">
+                <h2>专家 API</h2>
+                <button type="button" className="rail-action" onClick={() => navigate('#/experts')}>
+                  管理
+                </button>
+              </div>
+
+              {experts.length === 0 ? (
+                <button type="button" className="rail-empty" onClick={() => navigate('#/experts')}>
+                  <BrainCircuit size={16} />
+                  <span>
+                    <strong>还没有专家</strong>
+                    <small>创建后获得独立 Key 和 Base URL</small>
+                  </span>
+                  <ArrowRight size={12} />
+                </button>
+              ) : (
+                <div className="rail-experts">
+                  {experts.slice(0, 4).map((expert) => (
+                    <button key={expert.id} type="button" className="rail-expert" onClick={() => navigate('#/experts')}>
+                      <span className="rail-expert-mark" style={{ background: expert.color }}>
+                        <BrainCircuit size={12} />
+                      </span>
+                      <span className="rail-expert-body">
+                        <strong>{expert.name}</strong>
+                        <code>{expert.slug}</code>
+                      </span>
+                      <span className="rail-expert-keys">
+                        <KeyRound size={9} />
+                        {expert.keys.filter((key) => !key.revoked).length}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="rail-divider" />
+
+              <div className="rail-head">
+                <h2>接下来</h2>
+              </div>
+              <div className="rail-nexts">
+                <button type="button" className="rail-next" onClick={() => navigate('#/settings')}>
+                  <span className="rail-next-icon"><Sparkles size={13} /></span>
+                  <span><strong>配置模型</strong><small>DeepSeek / OpenAI / Ollama</small></span>
+                  <ArrowRight size={12} />
+                </button>
+                {spaces[0] && (
+                  <button
+                    type="button"
+                    className="rail-next"
+                    onClick={() => navigate(spacePath(spaces[0].id, 'ingest'))}
+                  >
+                    <span className="rail-next-icon"><Layers size={13} /></span>
+                    <span><strong>摄入第一份资料</strong><small>PDF、Word、网页都可以</small></span>
+                    <ArrowRight size={12} />
+                  </button>
+                )}
+                <button type="button" className="rail-next" onClick={() => navigate('#/experts')}>
+                  <span className="rail-next-icon"><Webhook size={13} /></span>
+                  <span><strong>开放专家 API</strong><small>给别人一个 Base URL 和 Key</small></span>
+                  <ArrowRight size={12} />
+                </button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
     </div>
   )
 }

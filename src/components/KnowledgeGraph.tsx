@@ -488,8 +488,8 @@ export function KnowledgeGraph({ data, onOpen }: { data: GraphData | null; onOpe
 
       const compact = width < 560
       const centerX = width * 0.5
-      const centerY = compact ? height * 0.55 : height * 0.54
-      const baseR = compact ? Math.min(width * 0.58, height * 0.38) : Math.min(width * 0.42, height * 0.48)
+      const centerY = compact ? height * 0.54 : height * 0.52
+      const baseR = compact ? Math.min(width * 0.56, height * 0.36) : Math.min(width * 0.3, height * 0.36)
       const breath = 1 + Math.sin(time / 2800) * 0.035
       const R = baseR * breath
       const cosYaw = Math.cos(yaw)
