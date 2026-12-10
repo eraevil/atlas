@@ -1,0 +1,99 @@
+import { Database, Plus, Settings2, Sparkles, X } from 'lucide-react'
+import { useApp } from '../lib/app-context'
+import { navigate, spacePath } from '../lib/router'
+import type { Space } from '../lib/types'
+import { cn } from '../lib/utils'
+import { IconButton } from './ui'
+
+export function Sidebar({
+  activeSpaceId,
+  onCreate,
+  open,
+  onClose,
+}: {
+  activeSpaceId?: string
+  onCreate: () => void
+  open: boolean
+  onClose: () => void
+}) {
+  const { data } = useApp()
+  if (!data) return null
+
+  const go = (space: Space) => {
+    navigate(spacePath(space.id, 'chat'))
+    onClose()
+  }
+
+  return (
+    <>
+      <div className={cn('scrim', open && 'is-visible')} onClick={onClose} />
+      <aside className={cn('sidebar', open && 'is-open')}>
+        <div className="brand">
+          <img src="/atlas.svg" alt="" width={28} height={28} />
+          <div className="brand-text">
+            <strong>Atlas</strong>
+            <span>LLM WIKI</span>
+          </div>
+          <IconButton label="关闭菜单" className="sidebar-close" onClick={onClose}>
+            <X size={16} />
+          </IconButton>
+        </div>
+
+        <div className="sidebar-section">
+          <div className="sidebar-label">
+            <span>场景</span>
+            <span className="sidebar-count">{data.spaces.length}</span>
+          </div>
+          <div className="space-list">
+            {data.spaces.map((space) => (
+              <button
+                key={space.id}
+                type="button"
+                className={cn('space-item', activeSpaceId === space.id && 'is-active')}
+                onClick={() => go(space)}
+              >
+                <span className="space-dot" style={{ background: space.color }} />
+                <span className="space-info">
+                  <span className="space-name">{space.name}</span>
+                  <span className="space-meta">
+                    {space.wikis.length} wiki · {space.pageCount} 页
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <button type="button" className="new-space" onClick={onCreate}>
+            <Plus size={14} />
+            新建场景
+          </button>
+        </div>
+
+        <div className="sidebar-spacer" />
+
+        <div className="sidebar-hint">
+          <Sparkles size={13} />
+          <span>挂载不同 Wiki，得到不同视角的答案。</span>
+        </div>
+
+        <div className="sidebar-foot">
+          <button
+            type="button"
+            className={cn('foot-link', activeSpaceId === undefined && 'is-active')}
+            onClick={() => {
+              navigate('#/settings')
+              onClose()
+            }}
+          >
+            <Settings2 size={15} />
+            模型与设置
+          </button>
+          <div className="foot-meta" title={data.app.dataDir}>
+            <Database size={12} />
+            <span className="ellipsis">{data.app.dataDir}</span>
+          </div>
+          <div className="foot-version">v{data.app.version} · self-hosted</div>
+        </div>
+      </aside>
+    </>
+  )
+}

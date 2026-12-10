@@ -1,0 +1,293 @@
+<div align="center">
+  <img src="docs/screenshots/welcome.jpg" alt="Atlas — 把资料编译成 Wiki" width="100%" />
+</div>
+
+<h1 align="center">Atlas</h1>
+
+<p align="center">
+  <strong>把资料「编译」成可以对话的 Wiki，而不是每次提问都从零检索。</strong><br/>
+  一个自托管的个人 / 团队知识库：多模型、多场景、按需挂载 Wiki、答案带引用。
+</p>
+
+<p align="center">
+  <code>Node 20+</code> · <code>React + Express</code> · <code>纯 Markdown 存储</code> · <code>Docker / systemd 可部署</code> · <code>OpenAI 兼容接口</code>
+</p>
+
+---
+
+## 这是什么
+
+Atlas 是 [Andrej Karpathy 的 LLM Wiki 方法论](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f) 的一个完整工程实现：
+
+> 不要每次提问都重新切块、检索、拼答案。让大模型把资料增量地写进一份持久、互链的 Markdown Wiki，
+> 提问时挂载它，答案带着出处回来。
+
+在 Atlas 里：
+
+- **资料是只读的**（`raw/`），模型不会改动原始来源；
+- **Wiki 由模型维护**（`pages/` + `index.md` + `log.md`），你只读、只策展；
+- **Schema 规定写作纪律**，每个 Wiki 可以有自己的规范；
+- **挂载决定视角**：同一场景下拆多个 Wiki，提问时自由组合；
+- **模型随时换**：DeepSeek、OpenAI、Ollama、vLLM……只要兼容 `/chat/completions`。
+
+一切状态都是 `data/` 下的 Markdown 和 JSON：可以直接 `git`、`rsync`、用 Obsidian 打开。
+
+## 界面
+
+| 对话：挂载 Wiki，答案带编号引用 | Wiki：索引、页面与双链 |
+| --- | --- |
+| ![对话](docs/screenshots/chat.jpg) | ![Wiki](docs/screenshots/wiki.jpg) |
+| **摄入：规划 → 逐页写作 → 重建索引** | **设置：多个供应商随时切换** |
+| ![摄入](docs/screenshots/ingest.jpg) | ![设置](docs/screenshots/settings.jpg) |
+
+## 核心概念
+
+```text
+场景 Space ──┬── Wiki「竞品」   ── pages/*.md + index.md + log.md
+（使用情境）  ├── Wiki「用户访谈」
+             └── Wiki「技术方案」
+```
+
+| 概念 | 含义 |
+| --- | --- |
+| **场景 Space** | 最高层隔离：工作、读论文、产品调研各一个，互不干扰 |
+| **Wiki** | 场景内可独立挂载、独立摄入、独立设 Schema 的知识域 |
+| **挂载 Mount** | 提问时勾选哪些 Wiki；模型只依据挂载内容回答 |
+| **Schema** | 随摄入一起交给模型的写作规范：收录什么、怎么分节、怎么引用 |
+| **index.md** | 自动生成的目录，模型回答前先读它导航 |
+| **log.md** | 追加式操作时间线，可用 `grep "^## \["` 解析 |
+
+## 快速开始
+
+要求：**Node.js ≥ 20.11**（推荐 22 LTS）。
+
+```bash
+git clone <this-repo> atlas-wiki
+cd atlas-wiki
+npm install
+npm run dev
+```
+
+打开 <http://127.0.0.1:5173>，然后：
+
+1. 点「模型与设置 → 添加供应商」，填一个 OpenAI 兼容接口；
+2. 点「加载示例场景」，先感受一下挂载问答；
+3. 或者「创建第一个场景」，去「摄入」丢一篇资料。
+
+生产模式：
+
+```bash
+npm run build
+npm start          # http://127.0.0.1:8787
+```
+
+> 第一次启动会在项目下创建 `data/`。它已被 `.gitignore` 忽略，避免把 Key 和私人知识提交进仓库。
+
+## 配置模型
+
+Atlas 只要求接口兼容 `POST {baseUrl}/chat/completions`。常见配置：
+
+| 服务 | Base URL | 模型示例 |
+| --- | --- | --- |
+| DeepSeek | `https://api.deepseek.com/v1` | `deepseek-chat` / `deepseek-reasoner` |
+| OpenAI | `https://api.openai.com/v1` | `gpt-4o-mini` / `gpt-4.1` |
+| Moonshot | `https://api.moonshot.cn/v1` | `moonshot-v1-32k` |
+| 阿里百炼 | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen-plus` |
+| Ollama（本地） | `http://127.0.0.1:11434/v1` | `qwen2.5:14b` |
+| vLLM（本地） | `http://127.0.0.1:8000/v1` | 以你的部署为准 |
+| LM Studio | `http://127.0.0.1:1234/v1` | 以你的部署为准 |
+
+- 可以同时配置多个供应商，对话页和摄入页都能切换；
+- Key 只保存在服务端（`data/config.json`，权限 600），列表接口只回传尾号；
+- 也可以用环境变量：把 Key 填成 `env:DEEPSEEK_API_KEY`，服务端会从环境变量读取；
+- 本地模型不需要真实 Key，随便填一个占位值即可。
+
+## 使用流程
+
+### 1. 建场景，拆 Wiki
+
+场景是隔离边界，Wiki 是挂载单位。比如「产品调研」场景下：
+
+- `竞品`：功能、定价、版本动态
+- `用户访谈`：需求、人物画像、原话
+- `技术方案`：架构、选型、踩坑
+
+### 2. 摄入资料
+
+「摄入」支持粘贴文本、上传 `.md` / `.txt`、抓取网页正文。模型分两步工作：
+
+1. **规划**：读完资料，输出 3~8 个页面 + 需要更新的已有页面（JSON）；
+2. **写作**：逐页生成 Markdown，失败单页会跳过而不是中断全部；
+3. **记账**：重建 `index.md`、追加 `log.md`，原始资料存进 `raw/` 可追溯。
+
+进度实时显示。建议一次一份资料，摄入后读一遍生成的页面——**人策展，模型维护**。
+
+### 3. 挂载提问
+
+在对话页勾选 Wiki 后提问。服务端会：
+
+1. 读取挂载 Wiki 的 `index.md` 作为导航；
+2. 用 BM25（中文按二元组分词）检索相关段落；
+3. 编号后放入系统提示，要求模型用 `[1] [2]` 引用；
+4. 前端把编号变成可点的来源卡片，可跳转到原页面。
+
+### 4. 体检
+
+「体检」会检查断链、孤儿页、重复标题、过短页面、索引漂移、原始资料缺失。
+很多问题来自手写或模型幻觉，定期跑一次比人工翻页可靠。
+
+## 部署到 Linux
+
+### 方式一：Docker Compose（推荐）
+
+```bash
+cp deploy/atlas.env.example .env     # 可选，主要用来设 ATLAS_PASSWORD
+docker compose up -d --build
+```
+
+- 访问 `http://服务器IP:8787`；
+- `./data` 挂载到容器 `/app/data`，备份/迁移只需拷这个目录；
+- 镜像内只装 `express` 和 `js-yaml` 两个运行时依赖，前端已打包成静态文件。
+
+### 方式二：systemd + Node
+
+```bash
+sudo useradd -r -s /usr/sbin/nologin atlas
+sudo mkdir -p /opt/atlas && sudo chown atlas:atlas /opt/atlas
+
+git clone <this-repo> /opt/atlas
+cd /opt/atlas
+npm ci
+npm run build
+npm prune --omit=dev
+
+sudo cp deploy/atlas.service /etc/systemd/system/atlas.service
+sudo cp deploy/atlas.env.example /etc/atlas.env
+sudo chmod 600 /etc/atlas.env       # 改掉 ATLAS_PASSWORD
+sudo systemctl daemon-reload
+sudo systemctl enable --now atlas
+sudo journalctl -u atlas -f
+```
+
+### Nginx 反向代理（SSE 必须关 buffering）
+
+```nginx
+server {
+    listen 80;
+    server_name wiki.example.com;
+
+    location / {
+        proxy_pass http://127.0.0.1:8787;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
+
+        proxy_buffering off;        # 聊天和摄入是 SSE 流
+        proxy_read_timeout 600s;    # 摄入可能跑几分钟
+    }
+}
+```
+
+HTTPS 可以用 `certbot --nginx` 一键签发。启用 HTTPS 后登录 Cookie 会自动带 `Secure`。
+
+### 安全建议
+
+- 公网访问务必设置 `ATLAS_PASSWORD`（登录限流 10 次/分钟）；
+- 只对外开放 8787 或前面的 Nginx，不要直接暴露 Node 调试端口；
+- 抓取网页默认禁止内网/回环地址；确有需要再设 `ATLAS_ALLOW_PRIVATE_FETCH=1`。
+
+## 数据、备份与迁移
+
+```text
+data/
+├── config.json                    模型供应商与全局设置（含 Key）
+├── spaces/<id>/wikis/<id>/
+│   ├── pages/*.md                 Wiki 页面
+│   ├── raw/*.md                   原始资料
+│   ├── index.md / log.md
+│   └── wiki.json
+└── sessions/*.json                对话历史
+```
+
+- **备份**：`./scripts/backup.sh`（默认输出到 `backups/`），或直接 `tar -czf` 整个 `data/`；
+- **迁移**：把项目 + `data/` 拷到新机器，`npm ci && npm run build && npm start`；
+- **版本管理**：进入 `data/spaces/.../wikis/...` 单独 `git init`，Wiki 目录本身就是 Markdown 仓库；
+- **Obsidian**：把某个 Wiki 目录作为 vault 打开，`[[双链]]` 和 frontmatter 都可用。
+
+## 环境变量
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `HOST` | `127.0.0.1` | 监听地址，服务器上设 `0.0.0.0` |
+| `PORT` | `8787` | 端口 |
+| `DATA_DIR` | `./data` | 数据目录 |
+| `ATLAS_PASSWORD` | 空 | 设置后启用登录；空表示不鉴权 |
+| `ATLAS_SECRET` | 自动生成 | 派生登录 Cookie 的密钥，多实例需一致 |
+| `ATLAS_ALLOW_PRIVATE_FETCH` | 空 | 设为 `1` 允许抓取内网网页 |
+| `WEB_DIST` | `dist/web` | 前端产物目录（一般不用改） |
+
+前端开发时 Vite 通过 `ATLAS_API`（默认 `http://127.0.0.1:8787`）代理 `/api`。
+
+## 开发
+
+```bash
+npm run dev          # API + Vite HMR
+npm run typecheck    # server + web
+npm test             # node:test 单元测试（frontmatter / 分词 / 路径安全）
+```
+
+联调不需要真实模型：
+
+```bash
+npm run mock:llm                     # 模拟 OpenAI 兼容服务，127.0.0.1:9911
+npm run dev                          # 另开一个终端
+# 在设置里添加 Base URL = http://127.0.0.1:9911/v1，Key 随便填
+```
+
+或者跑完整链路测试（先启动 server 与 mock）：
+
+```bash
+BASE=http://127.0.0.1:8787 MOCK=http://127.0.0.1:9911 npm run e2e
+```
+
+架构细节见 [docs/architecture.md](docs/architecture.md)。
+
+## 目录结构
+
+```text
+server/            Express API、检索、摄入、存储、LLM 客户端
+  ├── index.ts     启动入口
+  ├── routes.ts    REST + SSE
+  ├── ingest.ts    两步摄入流水线
+  ├── llm/         OpenAI 兼容客户端与提示词
+  ├── wiki/        页面存储、BM25、上下文、体检
+  └── store/       配置、会话
+src/               React 19 SPA（Vite）
+  ├── views/       对话 / Wiki / 摄入 / 体检 / 设置
+  └── components/  Markdown、UI 基础组件、Sidebar
+scripts/           mock LLM、e2e、示例数据、备份
+deploy/            systemd unit、环境变量样例
+docs/              架构说明与截图
+```
+
+## 设计取舍与已知限制
+
+- **不引入向量库**：几百页规模下 index + BM25 足够，且行为完全可解释。未来可以按 Wiki 开启 embedding。
+- **不做 PDF/Office 解析**：先把文档转成 Markdown/文本再摄入，避免引入沉重的解析依赖。
+- **单用户密码门禁**：适合个人或小团队自托管，不做多租户权限。
+- **答案回填 Wiki**：目前需要手动「新建页面」粘贴，后续会加一键沉淀。
+- **不支持图片理解**：纯文本知识库。
+
+## 致谢
+
+方法论来自 **Andrej Karpathy** 的 [LLM Wiki gist](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f)，
+以及 Vannevar Bush 在 1945 年提出的 Memex 构想。
+
+Atlas 是独立实现：Web 形态、场景/Wiki 两层模型、挂载式检索、纯文件存储与自托管部署。
+
+---
+
+<p align="center">
+  <sub>Human curates, LLM maintains. 人负责策展与判断，模型负责记账。</sub>
+</p>

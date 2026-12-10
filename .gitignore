@@ -1,0 +1,19 @@
+# dependencies / build
+node_modules/
+dist/
+*.tsbuildinfo
+
+# runtime data (knowledge bases, sessions, keys) — keep it out of the app repo
+data/
+.env
+.env.local
+*.log
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+coverage/
+
+# backups
+backups/

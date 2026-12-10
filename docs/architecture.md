@@ -1,0 +1,93 @@
+# Atlas 架构说明
+
+## 一句话
+
+Atlas 是一个自托管的「LLM Wiki」Web 应用：资料被大模型编译成 Markdown Wiki，
+提问时按需挂载 Wiki，模型基于索引 + 检索片段回答并给出引用。
+
+## 进程与部署形态
+
+```text
+浏览器 (React SPA)
+      │  /api/*  (JSON + SSE)
+      ▼
+Node.js / Express  ──────►  OpenAI 兼容接口 (chat/completions)
+      │
+      ▼
+data/  (Markdown + JSON，纯文件)
+```
+
+- 单进程，无数据库、无 Redis、无外部检索服务。
+- 前端由同一个 Express 进程托管（`dist/web`），因此部署时只需要一个端口。
+- 所有状态都在 `data/`，复制目录即可迁移。
+
+## 数据目录
+
+```text
+data/
+├── config.json                     模型供应商 + 全局设置（含 API Key，权限 600）
+├── .secret                         派生登录 Cookie 的随机密钥
+├── spaces/<spaceId>/
+│   ├── space.json                  场景元数据
+│   └── wikis/<wikiId>/
+│       ├── wiki.json               名称、描述、Schema
+│       ├── index.md                自动生成的目录（Karpathy 方法论里的 index）
+│       ├── log.md                  追加式操作日志
+│       ├── pages/<slug>.md         Wiki 页面（frontmatter + Markdown）
+│       └── raw/<id>.md             原始资料（只读，可追溯）
+└── sessions/<sessionId>.json       对话历史
+```
+
+`pages/` + `index.md` + `log.md` 的布局刻意与 Obsidian 兼容，可以直接把某个
+Wiki 目录当作 vault 打开；也可以单独 `git init` 获得版本历史。
+
+## 服务端模块
+
+| 文件 | 职责 |
+| --- | --- |
+| `server/index.ts` | Express 启动、静态托管、错误处理、优雅退出 |
+| `server/routes.ts` | REST API + SSE（chat / ingest） |
+| `server/store/config.ts` | 供应商、设置、密钥解析（`env:VAR`）、加密 Cookie |
+| `server/wiki/store.ts` | 场景/Wiki/页面/原始资料的读写，index 与 log 重建 |
+| `server/wiki/search.ts` | 分块 + 中英文分词 + BM25 + snippet |
+| `server/wiki/context.ts` | 组装索引与证据片段，产出带编号的引用 |
+| `server/llm/client.ts` | OpenAI 兼容客户端（流式 / 非流式 / 测试连接 / 拉模型） |
+| `server/ingest.ts` | 两步摄入：规划 JSON → 逐页写作 → 重建索引 |
+| `server/wiki/lint.ts` | 断链、孤儿页、重复标题、索引漂移等体检 |
+| `server/util/fetchPage.ts` | 网页抓取 + 正文抽取 + SSRF 防护 |
+
+## 检索策略
+
+刻意保持可解释，不引入向量库：
+
+1. **导航层**：把每个挂载 Wiki 的 `index.md`（截断）放进系统提示；
+2. **证据层**：页面向 H1–H3 分节、超长节再按段落切块；英文按词、中文按二元组分词，BM25 召回；
+3. **引用层**：片段按 `[1] [2]` 编号，模型被要求只使用这些编号；
+4. **预算**：`topK`、每 Wiki 片段数、上下文字符上限均可配置。
+
+在几百页规模下，这比 embedding + 向量库更容易调试，也更符合
+「index.md 就是导航」的原始方法论。
+
+## 摄入流程
+
+```text
+原始文本/网页/文件
+   │  保存到 raw/（不可变）
+   ▼
+① 规划：模型输出 JSON（3~8 个页面 + 更新哪些已有页面）
+   ▼
+② 写作：逐页生成 Markdown，失败单页不阻断整体
+   ▼
+③ 落盘：写 pages/*.md（frontmatter 由服务端生成）
+   ▼
+④ 记账：重建 index.md、追加 log.md、失效检索缓存
+```
+
+进度通过 SSE 实时推给前端（`stage` / `plan` / `page` / `done` / `error`）。
+
+## 安全边界
+
+- API Key 只存在服务端；列表接口只返回尾号。
+- 可选 `ATLAS_PASSWORD`：HMAC Cookie 登录 + 登录限流。
+- 网页抓取默认拒绝内网/回环地址（`ATLAS_ALLOW_PRIVATE_FETCH=1` 可放开）。
+- 所有路径参数经过 `resolveInside` 校验，禁止穿越 `data/`。

@@ -1,0 +1,582 @@
+import express, { type Request, type Response } from 'express'
+import {
+  authCookieValue,
+  authEnabled,
+  clearCookieHeader,
+  cookieHeaderFor,
+  isAuthed,
+  loginAllowed,
+  requireAuth,
+  verifyPassword,
+} from './auth.js'
+import { env } from './env.js'
+import { createDemoSpace } from './demo.js'
+import { runIngest } from './ingest.js'
+import { listModels, streamChat, testProvider, type LlmMessage } from './llm/client.js'
+import { buildChatSystemPrompt } from './llm/prompts.js'
+import {
+  deleteProvider,
+  getProvider,
+  listProvidersPublic,
+  loadConfig,
+  publicProvider,
+  updateSettings,
+  upsertProvider,
+} from './store/config.js'
+import * as sessions from './store/sessions.js'
+import type { ChatMessage, Provider, Session, WikiPage } from './types.js'
+import { ApiError, badRequest, clampNumber, openSse, route, str, strList } from './util/http.js'
+import { fetchUrl } from './util/fetchPage.js'
+import { assertSafeSegment } from './util/fsx.js'
+import { buildContext } from './wiki/context.js'
+import { isPageType } from './wiki/frontmatter.js'
+import { lintWiki } from './wiki/lint.js'
+import { searchWiki } from './wiki/search.js'
+import * as store from './wiki/store.js'
+
+export function createRouter(): express.Router {
+  const api = express.Router()
+
+  // ------------------------------------------------------------ public
+
+  api.get('/health', (_req, res) => {
+    res.json({ ok: true, name: env.appName, version: env.version, authRequired: authEnabled() })
+  })
+
+  api.get('/me', async (req, res) => {
+    res.json({ authenticated: await isAuthed(req), authRequired: authEnabled() })
+  })
+
+  api.post('/login', route(async (req, res) => {
+    const ip = req.ip ?? 'unknown'
+    if (!loginAllowed(ip)) throw new ApiError(429, '尝试次数过多，请一分钟后再试', 'too_many_attempts')
+    const password = str((req.body as Record<string, unknown>)?.password, '密码', { max: 200 })
+    if (!verifyPassword(password)) throw new ApiError(401, '密码不正确', 'bad_password')
+    const token = await authCookieValue()
+    const secure = req.secure || req.headers['x-forwarded-proto'] === 'https'
+    res.setHeader('Set-Cookie', cookieHeaderFor(token, secure))
+    res.json({ ok: true })
+  }))
+
+  api.post('/logout', (_req, res) => {
+    res.setHeader('Set-Cookie', clearCookieHeader())
+    res.json({ ok: true })
+  })
+
+  api.use(requireAuth)
+
+  // ------------------------------------------------------------ bootstrap
+
+  api.get('/bootstrap', route(async (_req, res) => {
+    const [spaces, providers, config] = await Promise.all([store.listSpaces(), listProvidersPublic(), loadConfig()])
+    res.json({
+      app: {
+        name: env.appName,
+        version: env.version,
+        authRequired: authEnabled(),
+        dataDir: env.dataDir,
+        nodeEnv: env.nodeEnv,
+      },
+      spaces,
+      providers,
+      settings: config.settings,
+    })
+  }))
+
+  // ------------------------------------------------------------ spaces
+
+  api.get('/spaces', route(async (_req, res) => {
+    res.json({ spaces: await store.listSpaces() })
+  }))
+
+  api.post('/spaces', route(async (req, res) => {
+    const body = req.body as Record<string, unknown>
+    const space = await store.createSpace({
+      name: str(body.name, '场景名称', { max: 60 }),
+      description: str(body.description, '描述', { max: 300, optional: true }),
+      color: str(body.color, '颜色', { max: 20, optional: true }),
+    })
+    res.status(201).json({ space })
+  }))
+
+  api.patch('/spaces/:spaceId', route(async (req, res) => {
+    const body = req.body as Record<string, unknown>
+    const space = await store.updateSpace(req.params.spaceId!, {
+      name: body.name === undefined ? undefined : str(body.name, '场景名称', { max: 60 }),
+      description: body.description === undefined ? undefined : str(body.description, '描述', { max: 300, optional: true }),
+      color: body.color === undefined ? undefined : str(body.color, '颜色', { max: 20, optional: true }),
+    })
+    res.json({ space })
+  }))
+
+  api.delete('/spaces/:spaceId', route(async (req, res) => {
+    await store.deleteSpace(req.params.spaceId!)
+    res.json({ ok: true })
+  }))
+
+  // ------------------------------------------------------------ wikis
+
+  api.post('/spaces/:spaceId/wikis', route(async (req, res) => {
+    const body = req.body as Record<string, unknown>
+    const wiki = await store.createWiki(req.params.spaceId!, {
+      name: str(body.name, 'Wiki 名称', { max: 60 }),
+      description: str(body.description, '描述', { max: 300, optional: true }),
+      color: str(body.color, '颜色', { max: 20, optional: true }),
+      schema: str(body.schema, 'Schema', { max: 20000, optional: true }),
+    })
+    res.status(201).json({ wiki })
+  }))
+
+  api.get('/spaces/:spaceId/wikis/:wikiId', route(async (req, res) => {
+    const wiki = await store.getWiki(req.params.spaceId!, req.params.wikiId!)
+    res.json({ wiki, index: await store.readIndex(req.params.spaceId!, req.params.wikiId!) })
+  }))
+
+  api.patch('/spaces/:spaceId/wikis/:wikiId', route(async (req, res) => {
+    const body = req.body as Record<string, unknown>
+    const wiki = await store.updateWiki(req.params.spaceId!, req.params.wikiId!, {
+      name: body.name === undefined ? undefined : str(body.name, 'Wiki 名称', { max: 60 }),
+      description: body.description === undefined ? undefined : str(body.description, '描述', { max: 300, optional: true }),
+      color: body.color === undefined ? undefined : str(body.color, '颜色', { max: 20, optional: true }),
+      schema: body.schema === undefined ? undefined : str(body.schema, 'Schema', { max: 20000, optional: true }),
+    })
+    res.json({ wiki })
+  }))
+
+  api.delete('/spaces/:spaceId/wikis/:wikiId', route(async (req, res) => {
+    await store.deleteWiki(req.params.spaceId!, req.params.wikiId!)
+    res.json({ ok: true })
+  }))
+
+  api.post('/spaces/:spaceId/wikis/:wikiId/reindex', route(async (req, res) => {
+    await store.rebuildIndex(req.params.spaceId!, req.params.wikiId!)
+    res.json({ ok: true, index: await store.readIndex(req.params.spaceId!, req.params.wikiId!) })
+  }))
+
+  // ------------------------------------------------------------ pages
+
+  const pageSummary = (page: WikiPage) => ({
+    slug: page.slug,
+    title: page.meta.title,
+    summary: page.meta.summary,
+    type: page.meta.type,
+    tags: page.meta.tags,
+    updated: page.meta.updated,
+    createdAt: page.meta.created,
+    chars: page.body.length,
+    links: page.links.length,
+  })
+
+  api.get('/spaces/:spaceId/wikis/:wikiId/pages', route(async (req, res) => {
+    const pages = await store.listPages(req.params.spaceId!, req.params.wikiId!)
+    res.json({ pages: pages.map(pageSummary) })
+  }))
+
+  api.post('/spaces/:spaceId/wikis/:wikiId/pages', route(async (req, res) => {
+    const body = req.body as Record<string, unknown>
+    const page = await store.createPage(req.params.spaceId!, req.params.wikiId!, {
+      title: str(body.title, '页面标题', { max: 120 }),
+      summary: str(body.summary, '摘要', { max: 300, optional: true }),
+      type: isPageType(String(body.type)) ? (body.type as WikiPage['meta']['type']) : 'note',
+      tags: strList(body.tags, '标签', 20),
+      body: str(body.body, '正文', { max: 400000, optional: true }),
+    })
+    res.status(201).json({ page })
+  }))
+
+  api.get('/spaces/:spaceId/wikis/:wikiId/pages/:slug', route(async (req, res) => {
+    const { spaceId, wikiId } = req.params as { spaceId: string; wikiId: string; slug: string }
+    const slug = assertSafeSegment(req.params.slug!, 'slug')
+    const page = await store.getPageBySlug(spaceId, wikiId, slug)
+    const pages = await store.listPages(spaceId, wikiId)
+    res.json({
+      page,
+      backlinks: store.backlinksFor(pages, slug).map((p) => ({ slug: p.slug, title: p.meta.title })),
+      wiki: await store.getWiki(spaceId, wikiId),
+    })
+  }))
+
+  api.put('/spaces/:spaceId/wikis/:wikiId/pages/:slug', route(async (req, res) => {
+    const slug = assertSafeSegment(req.params.slug!, 'slug')
+    const body = req.body as Record<string, unknown>
+    const page = await store.updatePage(req.params.spaceId!, req.params.wikiId!, slug, {
+      title: body.title === undefined ? undefined : str(body.title, '页面标题', { max: 120 }),
+      summary: body.summary === undefined ? undefined : str(body.summary, '摘要', { max: 300, optional: true }),
+      type: isPageType(String(body.type)) ? (body.type as WikiPage['meta']['type']) : undefined,
+      tags: body.tags === undefined ? undefined : strList(body.tags, '标签', 20),
+      body: body.body === undefined ? undefined : str(body.body, '正文', { max: 400000, optional: true }),
+    })
+    res.json({ page })
+  }))
+
+  api.delete('/spaces/:spaceId/wikis/:wikiId/pages/:slug', route(async (req, res) => {
+    await store.deletePage(req.params.spaceId!, req.params.wikiId!, assertSafeSegment(req.params.slug!, 'slug'))
+    res.json({ ok: true })
+  }))
+
+  // ------------------------------------------------------------ search / lint
+
+  api.get('/search', route(async (req, res) => {
+    const q = String(req.query.q ?? '').trim()
+    const spaceId = String(req.query.spaceId ?? '')
+    if (!spaceId) throw badRequest('缺少 spaceId')
+    let wikiIds = String(req.query.wikiIds ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+    if (!wikiIds.length) wikiIds = (await store.listWikis(spaceId)).map((w) => w.id)
+    res.json({ hits: q ? await searchWiki(spaceId, wikiIds, q, 30) : [] })
+  }))
+
+  api.get('/spaces/:spaceId/wikis/:wikiId/lint', route(async (req, res) => {
+    res.json(await lintWiki(req.params.spaceId!, req.params.wikiId!))
+  }))
+
+  // ------------------------------------------------------------ raw sources
+
+  api.get('/spaces/:spaceId/wikis/:wikiId/raw', route(async (req, res) => {
+    res.json({ sources: await store.listRawSources(req.params.spaceId!, req.params.wikiId!) })
+  }))
+
+  api.get('/spaces/:spaceId/wikis/:wikiId/raw/:rawId', route(async (req, res) => {
+    res.json(await store.getRawSource(req.params.spaceId!, req.params.wikiId!, req.params.rawId!))
+  }))
+
+  api.post('/spaces/:spaceId/wikis/:wikiId/raw', route(async (req, res) => {
+    const body = req.body as Record<string, unknown>
+    const source = await store.addRawSource(req.params.spaceId!, req.params.wikiId!, {
+      title: str(body.title, '资料标题', { max: 200 }),
+      content: str(body.content, '资料内容', { max: 2000000 }),
+      url: str(body.url, 'URL', { max: 2000, optional: true }),
+    })
+    res.status(201).json({ source })
+  }))
+
+  api.delete('/spaces/:spaceId/wikis/:wikiId/raw/:rawId', route(async (req, res) => {
+    await store.deleteRawSource(req.params.spaceId!, req.params.wikiId!, req.params.rawId!)
+    res.json({ ok: true })
+  }))
+
+  // ------------------------------------------------------------ providers & settings
+
+  api.get('/providers', route(async (_req, res) => {
+    res.json({ providers: await listProvidersPublic() })
+  }))
+
+  api.post('/providers', route(async (req, res) => {
+    const input = providerInput(req.body as Record<string, unknown>)
+    const provider = await upsertProvider(input)
+    res.status(201).json({ provider: publicProvider(provider) })
+  }))
+
+  api.patch('/providers/:providerId', route(async (req, res) => {
+    const provider = await upsertProvider(providerInput(req.body as Record<string, unknown>), req.params.providerId)
+    res.json({ provider: publicProvider(provider) })
+  }))
+
+  api.delete('/providers/:providerId', route(async (req, res) => {
+    await deleteProvider(req.params.providerId!)
+    res.json({ ok: true })
+  }))
+
+  api.post('/providers/probe', route(async (req, res) => {
+    const body = req.body as Record<string, unknown>
+    const provider = await buildProbeProvider(body)
+    try {
+      res.json({ ok: true, models: await listModels(provider) })
+    } catch (err) {
+      throw err instanceof ApiError ? err : new ApiError(502, err instanceof Error ? err.message : String(err), 'llm_http')
+    }
+  }))
+
+  api.post('/providers/:providerId/test', route(async (req, res) => {
+    const provider = await getProvider(req.params.providerId!)
+    const model = str((req.body as Record<string, unknown>)?.model, '模型', { max: 120, optional: true }) || provider.defaultModel
+    res.json(await testProvider(provider, model))
+  }))
+
+  api.get('/providers/:providerId/models', route(async (req, res) => {
+    const provider = await getProvider(req.params.providerId!)
+    res.json({ models: await listModels(provider) })
+  }))
+
+  api.patch('/settings', route(async (req, res) => {
+    const body = req.body as Record<string, unknown>
+    const settings = await updateSettings({
+      defaultProviderId: body.defaultProviderId as string | undefined,
+      defaultModel: body.defaultModel as string | undefined,
+      temperature: body.temperature === undefined ? undefined : Number(body.temperature),
+      maxTokens: body.maxTokens === undefined ? undefined : Number(body.maxTokens),
+      systemPrompt: body.systemPrompt === undefined ? undefined : str(body.systemPrompt, '系统提示词', { max: 20000 }),
+      retrieval:
+        body.retrieval && typeof body.retrieval === 'object'
+          ? (body.retrieval as Record<string, unknown>)
+          : undefined,
+    })
+    res.json({ settings })
+  }))
+
+  // ------------------------------------------------------------ demo / fetch
+
+  api.post('/demo', route(async (_req, res) => {
+    res.json({ space: await createDemoSpace() })
+  }))
+
+  api.post('/fetch', route(async (req, res) => {
+    const url = str((req.body as Record<string, unknown>)?.url, 'URL', { max: 2000 })
+    res.json(await fetchUrl(url))
+  }))
+
+  // ------------------------------------------------------------ sessions
+
+  const sessionSummary = (session: Session): sessions.SessionSummary => ({
+    id: session.id,
+    title: session.title,
+    spaceId: session.spaceId,
+    mounts: session.mounts,
+    messageCount: session.messages.length,
+    createdAt: session.createdAt,
+    updatedAt: session.updatedAt,
+  })
+
+  api.get('/sessions', route(async (req, res) => {
+    const spaceId = req.query.spaceId ? String(req.query.spaceId) : undefined
+    res.json({ sessions: await sessions.listSessions(spaceId) })
+  }))
+
+  api.get('/sessions/:sessionId', route(async (req, res) => {
+    const session = await sessions.getSession(req.params.sessionId!)
+    if (!session) throw new ApiError(404, '对话不存在', 'not_found')
+    res.json({ session })
+  }))
+
+  api.patch('/sessions/:sessionId', route(async (req, res) => {
+    const session = await sessions.getSession(req.params.sessionId!)
+    if (!session) throw new ApiError(404, '对话不存在', 'not_found')
+    const title = str((req.body as Record<string, unknown>)?.title, '标题', { max: 120 })
+    session.title = title
+    await sessions.saveSession(session)
+    res.json({ session: sessionSummary(session) })
+  }))
+
+  api.delete('/sessions/:sessionId', route(async (req, res) => {
+    await sessions.deleteSession(req.params.sessionId!)
+    res.json({ ok: true })
+  }))
+
+  // ------------------------------------------------------------ chat (SSE)
+
+  api.post('/chat', route(async (req, res) => {
+    const body = req.body as Record<string, unknown>
+    const spaceId = str(body.spaceId, 'spaceId', { max: 40 })
+    const question = str(body.question, '问题', { max: 20000 })
+    const mounts = strList(body.mounts, 'mounted wikis', 20)
+    await store.getSpace(spaceId)
+    if (mounts.length) {
+      const wikis = await store.listWikis(spaceId)
+      const unknown = mounts.filter((id) => !wikis.some((w) => w.id === id))
+      if (unknown.length) throw badRequest(`挂载的 Wiki 不存在：${unknown.join(', ')}`)
+    }
+
+    const config = await loadConfig()
+    const { provider, model } = await resolveModel(config.providers, config.settings, body.providerId, body.model)
+    const temperature = body.temperature === undefined ? config.settings.temperature : clampNumber(body.temperature, config.settings.temperature, 0, 2)
+
+    let session: Session
+    if (body.sessionId) {
+      const found = await sessions.getSession(String(body.sessionId))
+      if (!found) throw new ApiError(404, '对话不存在', 'not_found')
+      if (found.spaceId !== spaceId) throw badRequest('这个对话属于另一个场景')
+      session = found
+    } else {
+      session = await sessions.createSession({
+        spaceId,
+        mounts,
+        providerId: provider.id,
+        model,
+        title: sessions.titleFromQuestion(question),
+      })
+    }
+
+    const context = await buildContext(spaceId, mounts, question, config.settings.retrieval)
+    const history: LlmMessage[] = session.messages
+      .slice(-10)
+      .filter((m) => !m.error)
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 6000) }))
+    const system = buildChatSystemPrompt(config.settings.systemPrompt, context.contextBlock)
+
+    const sse = openSse(req, res)
+    const controller = new AbortController()
+    res.on('close', () => controller.abort())
+
+    sse.event('meta', {
+      sessionId: session.id,
+      title: session.title,
+      citations: context.citations,
+      model,
+      providerName: provider.name,
+      wikiCount: mounts.length,
+      contextChars: context.chars,
+      contextPages: context.usedPages,
+    })
+
+    const started = Date.now()
+    let content = ''
+    let reasoning = ''
+    let failed: string | null = null
+
+    try {
+      const result = await streamChat(
+        {
+          provider,
+          model,
+          messages: [...history, { role: 'user', content: question }],
+          temperature,
+          maxTokens: config.settings.maxTokens,
+          signal: controller.signal,
+        },
+        {
+          onDelta: (text) => {
+            content += text
+            sse.event('delta', { text })
+          },
+          onReasoning: (text) => {
+            reasoning += text
+            sse.event('reasoning', { text })
+          },
+        },
+      )
+      if (!content.trim() && result.content) content = result.content
+    } catch (err) {
+      failed = err instanceof Error ? err.message : String(err)
+    }
+
+    const userMessage = sessions.newMessage('user', question)
+    session.messages.push(userMessage)
+    const assistantMessage: ChatMessage = sessions.newMessage('assistant', failed ? content : content || '（模型没有返回内容）', {
+      citations: context.citations,
+      providerName: provider.name,
+      model,
+      reasoning: reasoning || undefined,
+      error: Boolean(failed),
+    })
+    if (failed && !content) assistantMessage.content = failed
+    session.messages.push(assistantMessage)
+    session.mounts = mounts
+    session.providerId = provider.id
+    session.model = model
+    if (session.title === '新对话') session.title = sessions.titleFromQuestion(question)
+    await sessions.saveSession(session)
+
+    if (failed) {
+      sse.event('error', { message: failed, sessionId: session.id, messageId: assistantMessage.id })
+    } else {
+      sse.event('done', {
+        sessionId: session.id,
+        title: session.title,
+        message: assistantMessage,
+        elapsedMs: Date.now() - started,
+      })
+    }
+    sse.close()
+  }))
+
+  // ------------------------------------------------------------ ingest (SSE)
+
+  api.post('/ingest', route(async (req, res) => {
+    const body = req.body as Record<string, unknown>
+    const spaceId = str(body.spaceId, 'spaceId', { max: 40 })
+    const wikiId = str(body.wikiId, 'wikiId', { max: 80 })
+    const title = str(body.title, '资料标题', { max: 200 })
+    const content = str(body.text, '资料内容', { max: 2000000 })
+    if (content.trim().length < 60) throw badRequest('资料太短，至少 60 个字符')
+    await store.getWiki(spaceId, wikiId)
+
+    const config = await loadConfig()
+    const { provider, model } = await resolveModel(config.providers, config.settings, body.providerId, body.model)
+
+    const sse = openSse(req, res)
+    const controller = new AbortController()
+    res.on('close', () => controller.abort())
+    const heartbeat = setInterval(() => sse.comment('ping'), 15000)
+
+    try {
+      await runIngest({
+        spaceId,
+        wikiId,
+        title,
+        content,
+        url: typeof body.url === 'string' ? body.url : undefined,
+        provider,
+        model,
+        temperature: body.temperature === undefined ? undefined : clampNumber(body.temperature, 0.4, 0, 2),
+        maxTokens: config.settings.maxTokens,
+        signal: controller.signal,
+        emit: (event) => sse.event(event.type, event),
+      })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      sse.event('error', { type: 'error', message })
+    } finally {
+      clearInterval(heartbeat)
+      sse.close()
+    }
+  }))
+
+  return api
+}
+
+function providerInput(body: Record<string, unknown>) {
+  const models = Array.isArray(body.models)
+    ? body.models.map(String)
+    : String(body.models ?? '')
+        .split(/[,\n]/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+  return {
+    name: str(body.name, '名称', { max: 60 }),
+    baseUrl: str(body.baseUrl, 'Base URL', { max: 500 }),
+    apiKey: typeof body.apiKey === 'string' ? body.apiKey.trim() : undefined,
+    models: models.slice(0, 60),
+    defaultModel: str(body.defaultModel, '默认模型', { max: 120, optional: true }) || models[0],
+    headers: body.headers && typeof body.headers === 'object' ? (body.headers as Record<string, string>) : undefined,
+    temperature: body.temperature === undefined ? undefined : Number(body.temperature),
+  }
+}
+
+async function buildProbeProvider(body: Record<string, unknown>): Promise<Provider> {
+  let apiKey = typeof body.apiKey === 'string' ? body.apiKey : ''
+  if (!apiKey && body.providerId) {
+    try {
+      const existing = await getProvider(String(body.providerId))
+      apiKey = existing.apiKey
+    } catch {
+      apiKey = ''
+    }
+  }
+  return {
+    id: 'probe',
+    name: 'probe',
+    baseUrl: str(body.baseUrl, 'Base URL', { max: 500 }).replace(/\/+$/, ''),
+    apiKey,
+    models: [],
+    headers: body.headers && typeof body.headers === 'object' ? (body.headers as Record<string, string>) : {},
+    createdAt: new Date().toISOString(),
+  }
+}
+
+async function resolveModel(
+  providers: Provider[],
+  settings: { defaultProviderId?: string; defaultModel?: string },
+  providerId: unknown,
+  model: unknown,
+): Promise<{ provider: Provider; model: string }> {
+  if (!providers.length) throw new ApiError(400, '还没有配置模型供应商，请先去「设置」添加一个', 'no_provider')
+  const provider =
+    providers.find((p) => p.id === providerId) ??
+    providers.find((p) => p.id === settings.defaultProviderId) ??
+    providers[0]!
+  const chosen = (typeof model === 'string' && model.trim()) || provider.defaultModel || provider.models[0] || settings.defaultModel
+  if (!chosen) throw new ApiError(400, '这个供应商还没有填写模型名，请去「设置」补齐', 'no_model')
+  return { provider, model: chosen }
+}
