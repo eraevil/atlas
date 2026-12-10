@@ -61,64 +61,40 @@ export function HomeView({ onCreate }: { onCreate: () => void }) {
         <div className="home-scanline" />
         <div className="home-hero-inner">
           <div className="home-hero-content">
-            <div className="home-eyebrow">
-              <Sparkles size={12} />
-              WORKSPACE · ATLAS://KNOWLEDGE
-            </div>
             <h1>你的知识库</h1>
-            <p className="home-lede">
-              {spaces.length} 个场景 · {wikiCount} 个 Wiki · {pageCount} 个页面。选一个场景继续，
-              或者把整理好的 Wiki 开放成专家 API。
-            </p>
-
-            <div className="home-actions">
-              <Button variant="primary" size="lg" icon={<Plus size={16} />} onClick={onCreate}>
-                新建场景
-              </Button>
-              <Button size="lg" icon={<Webhook size={16} />} onClick={() => navigate('#/experts')}>
-                专家 API
-              </Button>
-            </div>
-
-            <div className="home-stats">
-              <div className="home-stat">
-                <b>{spaces.length}</b>
-                <span>场景</span>
-              </div>
-              <div className="home-stat">
-                <b>{wikiCount}</b>
-                <span>Wiki</span>
-              </div>
-              <div className="home-stat">
-                <b>{pageCount}</b>
-                <span>页面</span>
-              </div>
-              <div className="home-stat">
-                <b>{experts.length}</b>
-                <span>专家</span>
-              </div>
-            </div>
+            <p className="home-lede">把资料整理成按场景组织的 Wiki。</p>
           </div>
         </div>
 
-        <div className="home-hud" aria-hidden="true">
-          <span className="hud-corner tl" />
-          <span className="hud-corner tr" />
-          <span className="hud-corner bl" />
-          <span className="hud-corner br" />
-          <span className="hud-caption">KNOWLEDGE TOPOLOGY // REAL-TIME</span>
-        </div>
 
-        <div className="home-telemetry">
-          <span className="home-live">
-            <i /> LIVE
-          </span>
-          <span>NODES {String(graph?.stats.nodes ?? '—').padStart(2, '0')}</span>
-          <span>EDGES {String(graph?.stats.edges ?? '—').padStart(2, '0')}</span>
-          <span className="home-telemetry-hint">DRAG · HOVER · CLICK</span>
+        <div className="home-dock">
+          <div className="home-stats home-dock-stats">
+            <div className="home-stat">
+              <b>{spaces.length}</b>
+              <span>场景</span>
+            </div>
+            <div className="home-stat">
+              <b>{wikiCount}</b>
+              <span>Wiki</span>
+            </div>
+            <div className="home-stat">
+              <b>{pageCount}</b>
+              <span>页面</span>
+            </div>
+            <div className="home-stat">
+              <b>{experts.length}</b>
+              <span>专家</span>
+            </div>
+          </div>
+          <div className="home-dock-actions">
+            <Button variant="primary" icon={<Plus size={15} />} onClick={onCreate}>
+              新建场景
+            </Button>
+            <Button icon={<Webhook size={15} />} onClick={() => navigate('#/experts')}>
+              专家 API
+            </Button>
+          </div>
         </div>
-
-        <div className="home-graph-hint">拖拽旋转 · 悬停查看 · 点击进入场景 / Wiki / 页面</div>
       </section>
 
       <div className="home-body">
@@ -126,7 +102,7 @@ export function HomeView({ onCreate }: { onCreate: () => void }) {
           <div className="home-section-head">
             <div>
               <h2>场景</h2>
-              <p>一个场景对应一种使用情境；进入后可以对话、摄入、体检和配置 Wiki。</p>
+              <p>按使用情境组织 Wiki；进入后可以对话、摄入和配置。</p>
             </div>
             <button type="button" className="link-btn" onClick={onCreate}>
               + 新建场景

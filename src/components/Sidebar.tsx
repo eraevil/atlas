@@ -1,4 +1,4 @@
-import { Database, LayoutDashboard, Plus, Settings2, Sparkles, Webhook, X } from 'lucide-react'
+import { Database, LayoutDashboard, Plus, Settings2, Webhook, X } from 'lucide-react'
 import { useApp } from '../lib/app-context'
 import { navigate, spacePath, useRoute } from '../lib/router'
 import type { Space } from '../lib/types'
@@ -89,10 +89,6 @@ export function Sidebar({
 
         <div className="sidebar-spacer" />
 
-        <div className="sidebar-hint">
-          <Sparkles size={13} />
-          <span>挂载不同 Wiki，得到不同视角的答案。</span>
-        </div>
 
         <div className="sidebar-foot">
           <button

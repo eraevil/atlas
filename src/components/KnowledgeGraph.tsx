@@ -3,47 +3,38 @@ import type { GraphData, GraphNode } from '../lib/types'
 
 type Vec3 = { x: number; y: number; z: number }
 
-type Particle = {
-  dir: Vec3
-  size: number
+type MeshParticle = {
+  offset: Vec3
+  phase: number
+  speed: number
   color: string
+  size: number
   alpha: number
-  nodeId?: string
-  glow?: boolean
+  glow: boolean
 }
 
-type RealNode = {
+type Cluster = {
   node: GraphNode
-  dir: Vec3
-  tag: boolean
-}
-
-type SphereEdge = {
-  a: number
-  b: number
-  kind: 'tree' | 'link'
+  center: Vec3
+  color: string
+  radius: number
+  start: number
+  end: number
   phase: number
+  driftSpeed: number
 }
 
-type Star = {
-  x: number
-  y: number
-  r: number
-  phase: number
-  depth: number
-  hue: 'white' | 'cyan' | 'amber'
-}
+type MeshEdge = { a: number; b: number; tint: string }
 
-type Meteor = {
-  x: number
-  y: number
-  vx: number
-  vy: number
-  life: number
-  max: number
-}
+type LinkEdge = { a: number; b: number; kind: 'tree' | 'link'; phase: number; soft: boolean }
+
+type HaloParticle = { dir: Vec3; radius: number; phase: number; speed: number; size: number; alpha: number; white: boolean }
+
+type Star = { x: number; y: number; r: number; phase: number; depth: number; hue: 'white' | 'cyan' | 'amber' }
+type Meteor = { x: number; y: number; vx: number; vy: number; life: number; max: number }
 
 const TAU = Math.PI * 2
+const PALETTE = ['#8ef0c8', '#82c8ff', '#ff9fd6', '#b4a2ff', '#ffe08a', '#83e8e4', '#ffb38f']
 
 function normalize(v: Vec3): Vec3 {
   const length = Math.hypot(v.x, v.y, v.z) || 1
@@ -58,49 +49,11 @@ function add(a: Vec3, b: Vec3): Vec3 {
   return { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }
 }
 
-function basisFor(center: Vec3): [Vec3, Vec3] {
-  const helper = Math.abs(center.y) < 0.9 ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 }
-  const u = normalize({
-    x: center.y * helper.z - center.z * helper.y,
-    y: center.z * helper.x - center.x * helper.z,
-    z: center.x * helper.y - center.y * helper.x,
-  })
-  const v = normalize({
-    x: center.y * u.z - center.z * u.y,
-    y: center.z * u.x - center.x * u.z,
-    z: center.x * u.y - center.y * u.x,
-  })
-  return [u, v]
-}
-
-function randomCap(center: Vec3, maxAngle: number, rand: () => number): Vec3 {
-  const [u, v] = basisFor(center)
-  const angle = Math.acos(1 - rand() * (1 - Math.cos(maxAngle)))
-  const phi = rand() * TAU
-  return normalize(
-    add(add(scale(center, Math.cos(angle)), scale(u, Math.sin(angle) * Math.cos(phi))), scale(v, Math.sin(angle) * Math.sin(phi))),
-  )
-}
-
 function fibonacciPoint(index: number, count: number): Vec3 {
   const y = 1 - (index / Math.max(1, count - 1)) * 2
   const radius = Math.sqrt(Math.max(0, 1 - y * y))
   const theta = index * 2.399963229728653
   return { x: Math.cos(theta) * radius, y, z: Math.sin(theta) * radius }
-}
-
-function slerp(a: Vec3, b: Vec3, t: number): Vec3 {
-  let dot = a.x * b.x + a.y * b.y + a.z * b.z
-  dot = Math.max(-1, Math.min(1, dot))
-  if (dot > 0.9995) {
-    return normalize({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t })
-  }
-  const theta = Math.acos(dot) * t
-  const sinTheta = Math.sin(theta)
-  const sinTotal = Math.sin(Math.acos(dot))
-  const wa = Math.cos(theta) - (dot * sinTheta) / (sinTotal || 1)
-  const wb = sinTheta / (sinTotal || 1)
-  return normalize({ x: a.x * wa + b.x * wb, y: a.y * wa + b.y * wb, z: a.z * wa + b.z * wb })
 }
 
 function hashSeed(value: string): number {
@@ -127,7 +80,7 @@ function rgba(hex: string, alpha: number): string {
   const value = hex.replace('#', '')
   const full = value.length === 3 ? value.split('').map((c) => c + c).join('') : value
   const int = Number.parseInt(full.slice(0, 6), 16)
-  if (!Number.isFinite(int)) return `rgba(143, 211, 255, ${alpha})`
+  if (!Number.isFinite(int)) return `rgba(160, 230, 255, ${alpha})`
   return `rgba(${(int >> 16) & 255}, ${(int >> 8) & 255}, ${int & 255}, ${alpha})`
 }
 
@@ -138,8 +91,8 @@ function makeGlow(color: string): HTMLCanvasElement {
   canvas.height = size
   const ctx = canvas.getContext('2d')!
   const gradient = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2)
-  gradient.addColorStop(0, rgba(color, 0.85))
-  gradient.addColorStop(0.32, rgba(color, 0.28))
+  gradient.addColorStop(0, rgba(color, 0.9))
+  gradient.addColorStop(0.28, rgba(color, 0.3))
   gradient.addColorStop(1, rgba(color, 0))
   ctx.fillStyle = gradient
   ctx.fillRect(0, 0, size, size)
@@ -176,8 +129,8 @@ export function KnowledgeGraph({ data, onOpen }: { data: GraphData | null; onOpe
     let raf = 0
     let disposed = false
     let lastFrame = 0
-    let yaw = 0.35
-    let pitch = -0.16
+    let yaw = 0.18
+    let pitch = -0.08
     let yawVelocity = 0
     let hoveredId: string | null = null
     let pointerInside = false
@@ -189,134 +142,197 @@ export function KnowledgeGraph({ data, onOpen }: { data: GraphData | null; onOpe
     let stars: Star[] = []
     let meteors: Meteor[] = []
     let nextMeteor = 0
-    let particles: Particle[] = []
-    let realNodes: RealNode[] = []
-    let edges: SphereEdge[] = []
-    let networkLines: { a: Vec3; b: Vec3 }[] = []
-    let latitudeRings: Vec3[][] = []
-    let meridianRings: Vec3[][] = []
-    let hits: { id: string; node: GraphNode; x: number; y: number }[] = []
+    let clusters: Cluster[] = []
+    let particles: MeshParticle[] = []
+    let meshEdges: MeshEdge[] = []
+    let links: LinkEdge[] = []
+    let ambient: MeshParticle[] = []
+    let halo: HaloParticle[] = []
+    let hits: { id: string; node: GraphNode; x: number; y: number; r: number }[] = []
     const glowCache = new Map<string, HTMLCanvasElement>()
+
+    const makeParticle = (center: Vec3, radius: number, color: string, rand: () => number): MeshParticle => {
+      const dir = normalize({ x: rand() * 2 - 1, y: rand() * 2 - 1, z: rand() * 2 - 1 })
+      const distance = radius * Math.cbrt(rand()) * (0.45 + rand() * 0.75)
+      const roll = rand()
+      return {
+        offset: add(scale(dir, distance), {
+          x: (rand() - 0.5) * radius * 0.15,
+          y: (rand() - 0.5) * radius * 0.15,
+          z: (rand() - 0.5) * radius * 0.15,
+        }),
+        phase: rand() * TAU,
+        speed: 0.00018 + rand() * 0.00042,
+        color: roll < 0.68 ? color : roll < 0.9 ? '#e8f6ff' : '#ffffff',
+        size: 0.65 + rand() * 2.3,
+        alpha: 0.58 + rand() * 0.4,
+        glow: rand() < 0.05,
+      }
+    }
 
     // ---------------------------------------------------------- scene build
 
     const buildScene = () => {
-      realNodes = []
-      const spaceDirs = new Map<string, Vec3>()
-      const spaceNodes = graph.nodes.filter((node) => node.type === 'space')
+      const isCompact = width < 560
+      const rand = mulberry32(0x51ed270b)
+      const real = graph.nodes
+      const spaceNodes = real.filter((node) => node.type === 'space')
+      const pagesBySpace = new Map<string, GraphNode[]>()
+      for (const node of real) {
+        if (node.type !== 'page') continue
+        const list = pagesBySpace.get(node.spaceId) ?? []
+        list.push(node)
+        pagesBySpace.set(node.spaceId, list)
+      }
+
+      const spaceCenters = new Map<string, Vec3>()
       spaceNodes.forEach((node, index) => {
-        const dir =
+        const center =
           spaceNodes.length === 1
-            ? normalize({ x: 0, y: -0.04, z: 1 })
-            : fibonacciPoint(index, spaceNodes.length)
-        spaceDirs.set(node.id, dir)
+            ? { x: 0, y: 0, z: 0 }
+            : scale(fibonacciPoint(index, spaceNodes.length), 0.3)
+        spaceCenters.set(node.id, center)
       })
 
-      const wikiDirs = new Map<string, Vec3>()
-      for (const node of graph.nodes.filter((item) => item.type === 'wiki')) {
-        const parent = spaceDirs.get(`space:${node.spaceId}`) ?? normalize({ x: 0.15, y: 0.1, z: 0.98 })
-        const dir = randomCap(parent, 1.02, mulberry32(hashSeed(node.id)))
-        if (node.wikiId) wikiDirs.set(node.wikiId, dir)
-      }
-
-      const pageCount = graph.nodes.filter((node) => node.type === 'page').length
-      let tagBudget = 18
-      for (const node of graph.nodes) {
-        let dir: Vec3
-        if (node.type === 'space') {
-          dir = spaceDirs.get(node.id) ?? normalize({ x: 0.15, y: 0.1, z: 0.98 })
-        } else if (node.type === 'wiki') {
-          dir = (node.wikiId && wikiDirs.get(node.wikiId)) || normalize({ x: 0.15, y: 0.1, z: 0.98 })
-        } else {
-          const spaceDir = spaceDirs.get(`space:${node.spaceId}`)
-          const parent =
-            spaceDir ||
-            (node.wikiId && wikiDirs.get(node.wikiId)) ||
-            normalize({ x: 0.15, y: 0.1, z: 0.98 })
-          const spread = spaceNodes.length <= 1 ? 1.75 : 1.1
-          dir = randomCap(parent, spread, mulberry32(hashSeed(node.id)))
-        }
-        const tag = node.type !== 'page' ? true : tagBudget > 0
-        if (node.type === 'page' && tag) tagBudget -= 1
-        realNodes.push({ node, dir, tag })
-      }
-
-      const rand = mulberry32(0x9e3779b9)
+      clusters = []
       particles = []
-      const isCompact = width < 560
-      const baseCount = isCompact ? 640 : 1380
-      const budget = isCompact ? 1450 : 3200
-      for (let i = 0; i < baseCount; i++) {
-        const point = randomCap(fibonacciPoint(i, baseCount), 0.2, rand)
-        const roll = rand()
-        particles.push({
-          dir: point,
-          size: 0.5 + rand() * 1.55,
-          color: roll < 0.1 ? '#f0c96b' : roll < 0.46 ? '#9fe4ff' : '#e6f5ff',
-          alpha: 0.36 + rand() * 0.55,
-          glow: rand() < 0.09,
+      meshEdges = []
+      links = []
+      ambient = []
+      halo = []
+
+      const clusterIndex = new Map<string, number>()
+      const colorFor = (id: string) => PALETTE[hashSeed(id) % PALETTE.length]!
+
+      for (const node of real) {
+        let center: Vec3
+        let radius: number
+        if (node.type === 'space') {
+          center = spaceCenters.get(node.id) ?? { x: 0, y: 0, z: 0 }
+          radius = isCompact ? 0.12 : 0.15
+        } else if (node.type === 'wiki') {
+          const parent = spaceCenters.get(node.spaceId) ?? { x: 0, y: 0, z: 0 }
+          const dir = normalize({ x: rand() * 2 - 1, y: rand() * 2 - 1, z: rand() * 2 - 1 })
+          center = add(parent, scale(dir, 0.16))
+          radius = isCompact ? 0.085 : 0.11
+        } else {
+          const pages = pagesBySpace.get(node.spaceId) ?? []
+          const index = pages.findIndex((page) => page.id === node.id)
+          const parent = spaceCenters.get(node.spaceId) ?? { x: 0, y: 0, z: 0 }
+          const dir = fibonacciPoint(Math.max(0, index), Math.max(1, pages.length))
+          const shell = 0.34 + ((hashSeed(node.id) % 100) / 100) * 0.16
+          center = add(parent, add(scale(dir, shell), {
+            x: (rand() - 0.5) * 0.05,
+            y: (rand() - 0.5) * 0.05,
+            z: (rand() - 0.5) * 0.05,
+          }))
+          radius = (isCompact ? 0.065 : 0.08) + Math.min(0.024, node.metric * 0.003)
+        }
+
+        const color = colorFor(node.id)
+        const start = particles.length
+        const count =
+          node.type === 'space'
+            ? isCompact ? 80 : 155
+            : node.type === 'wiki'
+              ? isCompact ? 55 : 110
+              : Math.min(isCompact ? 44 : 68, 30 + node.metric * 5)
+        const nodeRand = mulberry32(hashSeed(`cluster:${node.id}`))
+        for (let i = 0; i < count; i++) {
+          if (particles.length >= (isCompact ? 1700 : 2900)) break
+          particles.push(makeParticle(center, radius, color, nodeRand))
+        }
+        clusterIndex.set(node.id, clusters.length)
+        clusters.push({
+          node,
+          center,
+          color,
+          radius,
+          start,
+          end: particles.length,
+          phase: nodeRand() * TAU,
+          driftSpeed: 0.00012 + nodeRand() * 0.00018,
         })
       }
 
-      const ordered = [...realNodes].sort((a, b) => {
-        const order = { space: 0, wiki: 1, page: 2 } as const
-        return order[a.node.type] - order[b.node.type]
-      })
-      for (const real of ordered) {
-        if (particles.length >= budget) break
-        const count =
-          real.node.type === 'space'
-            ? isCompact ? 65 : 135
-            : real.node.type === 'wiki'
-              ? isCompact ? 34 : 70
-              : Math.min(28, 10 + real.node.metric * 2)
-        const cap = real.node.type === 'space' ? 0.72 : real.node.type === 'wiki' ? 0.44 : 0.16
-        const nodeRand = mulberry32(hashSeed(`cluster:${real.node.id}`))
-        for (let i = 0; i < count && particles.length < budget; i++) {
-          const roll = nodeRand()
-          particles.push({
-            dir: randomCap(real.dir, cap, nodeRand),
-            size: 0.45 + nodeRand() * 1.45,
-            color: roll < 0.6 ? real.node.color : roll < 0.82 ? '#9fe4ff' : '#f2fbff',
-            alpha: 0.34 + nodeRand() * 0.6,
-            nodeId: real.node.id,
-            glow: nodeRand() < 0.05,
-          })
+      const edgeSet = new Set<string>()
+      for (const cluster of clusters) {
+        const local = particles.slice(cluster.start, cluster.end)
+        const limit = 2
+        for (let i = 0; i < local.length; i++) {
+          const distances: { index: number; distance: number }[] = []
+          for (let j = 0; j < local.length; j++) {
+            if (i === j) continue
+            const dx = local[i]!.offset.x - local[j]!.offset.x
+            const dy = local[i]!.offset.y - local[j]!.offset.y
+            const dz = local[i]!.offset.z - local[j]!.offset.z
+            distances.push({ index: j, distance: dx * dx + dy * dy + dz * dz })
+          }
+          distances.sort((a, b) => a.distance - b.distance)
+          for (let k = 0; k < Math.min(limit, distances.length); k++) {
+            const a = cluster.start + i
+            const b = cluster.start + distances[k]!.index
+            const key = a < b ? `${a}-${b}` : `${b}-${a}`
+            if (edgeSet.has(key)) continue
+            edgeSet.add(key)
+            meshEdges.push({ a, b, tint: k === 0 ? '#e6f8ff' : cluster.color })
+            if (meshEdges.length >= (isCompact ? 2100 : 3600)) break
+          }
+          if (meshEdges.length >= (isCompact ? 2100 : 3600)) break
         }
+        if (meshEdges.length >= (isCompact ? 2100 : 3600)) break
       }
 
       const byId = new Map<string, number>()
-      realNodes.forEach((real, index) => byId.set(real.node.id, index))
-      edges = graph.edges
-        .map((edge, index) => {
-          const a = byId.get(edge.source)
-          const b = byId.get(edge.target)
-          if (a === undefined || b === undefined) return null
-          return { a, b, kind: edge.kind, phase: (index % 13) / 13 }
-        })
-        .filter((edge): edge is SphereEdge => Boolean(edge))
+      clusters.forEach((cluster, index) => byId.set(cluster.node.id, index))
+      graph.edges.forEach((edge, index) => {
+        const a = byId.get(edge.source)
+        const b = byId.get(edge.target)
+        if (a === undefined || b === undefined) return
+        links.push({ a, b, kind: edge.kind, phase: (index % 11) / 11, soft: false })
+      })
 
-      networkLines = []
-      for (let i = 0; i < 110 && particles.length > 1; i++) {
-        const a = particles[Math.floor(rand() * particles.length)]!
-        const b = particles[Math.floor(rand() * particles.length)]!
-        if (Math.abs(a.dir.x * b.dir.x + a.dir.y * b.dir.y + a.dir.z * b.dir.z) > 0.88) continue
-        networkLines.push({ a: a.dir, b: b.dir })
+      let soft = 0
+      for (let i = 0; i < (isCompact ? 60 : 160) && soft < (isCompact ? 60 : 160); i++) {
+        const a = Math.floor(rand() * clusters.length)
+        const b = Math.floor(rand() * clusters.length)
+        if (a === b) continue
+        const ca = clusters[a]!
+        const cb = clusters[b]!
+        const distance = Math.hypot(ca.center.x - cb.center.x, ca.center.y - cb.center.y, ca.center.z - cb.center.z)
+        if (distance > 0.52) continue
+        links.push({ a, b, kind: 'link', phase: rand(), soft: true })
+        soft += 1
       }
 
-      latitudeRings = [-1.05, -0.52, 0, 0.52, 1.05].map((lat) =>
-        Array.from({ length: 48 }, (_, i) => {
-          const lon = (i / 48) * TAU
-          return normalize({ x: Math.cos(lat) * Math.cos(lon), y: Math.sin(lat), z: Math.cos(lat) * Math.sin(lon) })
-        }),
-      )
-      meridianRings = Array.from({ length: 8 }, (_, m) =>
-        Array.from({ length: 48 }, (_, i) => {
-          const lat = -Math.PI / 2 + (i / 47) * Math.PI
-          const lon = (m / 8) * TAU
-          return normalize({ x: Math.cos(lat) * Math.cos(lon), y: Math.sin(lat), z: Math.cos(lat) * Math.sin(lon) })
-        }),
-      )
+      const ambientCount = isCompact ? 160 : 320
+      for (let i = 0; i < ambientCount; i++) {
+        const dir = normalize({ x: rand() * 2 - 1, y: rand() * 2 - 1, z: rand() * 2 - 1 })
+        particles.push({
+          offset: scale(dir, 0.22 + rand() * 0.5),
+          phase: rand() * TAU,
+          speed: 0.00012 + rand() * 0.00025,
+          color: rand() < 0.3 ? '#bfeaff' : '#ffffff',
+          size: 0.4 + rand() * 1.1,
+          alpha: 0.18 + rand() * 0.4,
+          glow: false,
+        })
+        ambient.push(particles[particles.length - 1]!)
+      }
+
+      const haloCount = isCompact ? 520 : 920
+      for (let i = 0; i < haloCount; i++) {
+        const dir = normalize({ x: rand() * 2 - 1, y: rand() * 2 - 1, z: rand() * 2 - 1 })
+        halo.push({
+          dir,
+          radius: 0.72 + Math.pow(rand(), 0.7) * 0.62,
+          phase: rand() * TAU,
+          speed: 0.00005 + rand() * 0.00012,
+          size: 0.3 + rand() * 1.05,
+          alpha: 0.22 + rand() * 0.6,
+          white: rand() < 0.82,
+        })
+      }
     }
 
     const makeStars = () => {
@@ -377,9 +393,9 @@ export function KnowledgeGraph({ data, onOpen }: { data: GraphData | null; onOpe
       ctx.globalCompositeOperation = 'lighter'
 
       const clouds = [
-        { x: 0.73, y: 0.4, r: 0.55, color: '125, 207, 255', alpha: 0.05, drift: Math.sin(time / 9000) * 0.02 },
-        { x: 0.44, y: 0.66, r: 0.5, color: '128, 104, 255', alpha: 0.055, drift: Math.cos(time / 11000) * 0.02 },
-        { x: 0.28, y: 0.2, r: 0.4, color: '226, 180, 92', alpha: 0.03, drift: Math.sin(time / 14000) * 0.012 },
+        { x: 0.7, y: 0.42, r: 0.58, color: '120, 210, 255', alpha: 0.035, drift: Math.sin(time / 9000) * 0.02 },
+        { x: 0.45, y: 0.64, r: 0.5, color: '128, 104, 255', alpha: 0.04, drift: Math.cos(time / 11000) * 0.02 },
+        { x: 0.3, y: 0.25, r: 0.4, color: '226, 180, 92', alpha: 0.02, drift: Math.sin(time / 14000) * 0.012 },
       ]
       for (const cloud of clouds) {
         const cx = (cloud.x + cloud.drift) * width
@@ -392,19 +408,6 @@ export function KnowledgeGraph({ data, onOpen }: { data: GraphData | null; onOpe
         ctx.fillStyle = gradient
         ctx.fillRect(0, 0, width, height)
       }
-
-      ctx.save()
-      ctx.translate(width * 0.64, height * 0.46)
-      ctx.rotate(-0.42)
-      const band = ctx.createLinearGradient(0, -height * 0.22, 0, height * 0.22)
-      band.addColorStop(0, 'rgba(130, 155, 255, 0)')
-      band.addColorStop(0.42, 'rgba(145, 165, 255, 0.035)')
-      band.addColorStop(0.5, 'rgba(225, 205, 255, 0.07)')
-      band.addColorStop(0.58, 'rgba(145, 165, 255, 0.035)')
-      band.addColorStop(1, 'rgba(130, 155, 255, 0)')
-      ctx.fillStyle = band
-      ctx.fillRect(-width, -height * 0.22, width * 2, height * 0.44)
-      ctx.restore()
 
       for (const star of stars) {
         const shift = star.depth * 6
@@ -477,139 +480,187 @@ export function KnowledgeGraph({ data, onOpen }: { data: GraphData | null; onOpe
       ctx.globalCompositeOperation = 'source-over'
     }
 
-    // ---------------------------------------------------------- globe
+    // ---------------------------------------------------------- breathing cloud
 
     const draw = (time: number, dt = 16) => {
       ctx.clearRect(0, 0, width, height)
       drawCosmos(time, dt)
 
       const compact = width < 560
-      const centerX = compact ? width * 0.5 : width * 0.68
-      const centerY = compact ? height * 0.68 : height * 0.5
-      const baseR = compact ? Math.min(width * 0.44, height * 0.34) : Math.min(width * 0.33, height * 0.44)
-      const R = baseR * (1 + Math.sin(time / 4200) * 0.018)
+      const centerX = width * 0.5
+      const centerY = compact ? height * 0.55 : height * 0.54
+      const baseR = compact ? Math.min(width * 0.58, height * 0.38) : Math.min(width * 0.42, height * 0.48)
+      const breath = 1 + Math.sin(time / 2800) * 0.035
+      const R = baseR * breath
       const cosYaw = Math.cos(yaw)
       const sinYaw = Math.sin(yaw)
       const cosPitch = Math.cos(pitch)
       const sinPitch = Math.sin(pitch)
 
-      const project = (dir: Vec3, radius = R) => {
-        const x1 = dir.x * cosYaw + dir.z * sinYaw
-        const z1 = -dir.x * sinYaw + dir.z * cosYaw
-        const y1 = dir.y
+      const project = (point: Vec3) => {
+        const x1 = point.x * cosYaw + point.z * sinYaw
+        const z1 = -point.x * sinYaw + point.z * cosYaw
+        const y1 = point.y
         const y2 = y1 * cosPitch - z1 * sinPitch
         const z2 = y1 * sinPitch + z1 * cosPitch
-        return { x: centerX + x1 * radius, y: centerY - y2 * radius, z: z2 }
+        return { x: centerX + x1 * R, y: centerY - y2 * R, z: z2 }
       }
 
-      // atmosphere
+      // soft center glow
       ctx.globalCompositeOperation = 'lighter'
-      const atmosphere = ctx.createRadialGradient(centerX, centerY, R * 0.55, centerX, centerY, R * 1.35)
-      atmosphere.addColorStop(0, 'rgba(80, 190, 235, 0.07)')
-      atmosphere.addColorStop(0.7, 'rgba(80, 190, 235, 0.035)')
-      atmosphere.addColorStop(1, 'rgba(80, 190, 235, 0)')
+      const atmosphere = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, R * 1.35)
+      atmosphere.addColorStop(0, 'rgba(160, 230, 255, 0.055)')
+      atmosphere.addColorStop(0.6, 'rgba(120, 200, 255, 0.02)')
+      atmosphere.addColorStop(1, 'rgba(120, 200, 255, 0)')
       ctx.fillStyle = atmosphere
       ctx.fillRect(0, 0, width, height)
-      ctx.globalCompositeOperation = 'source-over'
 
-      // rim
-      ctx.save()
-      ctx.shadowColor = 'rgba(110, 215, 255, 0.45)'
-      ctx.shadowBlur = 28
-      ctx.strokeStyle = 'rgba(125, 220, 255, 0.22)'
-      ctx.lineWidth = 1
-      ctx.beginPath()
-      ctx.arc(centerX, centerY, R, 0, TAU)
-      ctx.stroke()
-      ctx.restore()
-
-      ctx.globalCompositeOperation = 'lighter'
-
-      const drawRing = (ring: Vec3[], frontAlpha: number, backAlpha: number, color: string) => {
-        ctx.lineWidth = 0.55
-        for (let i = 0; i < ring.length; i++) {
-          const a = project(ring[i]!)
-          const b = project(ring[(i + 1) % ring.length]!)
-          const front = a.z + b.z > 0
-          ctx.strokeStyle = rgba(color, front ? frontAlpha : backAlpha)
-          ctx.beginPath()
-          ctx.moveTo(a.x, a.y)
-          ctx.lineTo(b.x, b.y)
-          ctx.stroke()
+      // projected cluster centers + colored haze
+      const clusterPoints: { x: number; y: number; z: number }[] = []
+      for (const cluster of clusters) {
+        const drift = {
+          x: Math.sin(time * cluster.driftSpeed + cluster.phase) * 0.016,
+          y: Math.cos(time * cluster.driftSpeed * 0.8 + cluster.phase) * 0.016,
+          z: Math.sin(time * cluster.driftSpeed * 1.2 + cluster.phase) * 0.012,
         }
+        const world = scale(add(cluster.center, drift), breath)
+        const screen = project(world)
+        clusterPoints.push(screen)
+        const glowRadius = cluster.radius * R * 2.8 * (1 + Math.sin(time / 1600 + cluster.phase) * 0.09)
+        const depth = Math.max(0.12, (screen.z + 1) / 2)
+        const haze = ctx.createRadialGradient(screen.x, screen.y, 0, screen.x, screen.y, glowRadius)
+        haze.addColorStop(0, rgba(cluster.color, 0.23 * depth))
+        haze.addColorStop(0.55, rgba(cluster.color, 0.09 * depth))
+        haze.addColorStop(1, rgba(cluster.color, 0))
+        ctx.fillStyle = haze
+        ctx.beginPath()
+        ctx.arc(screen.x, screen.y, glowRadius, 0, TAU)
+        ctx.fill()
       }
 
-      for (const ring of latitudeRings) drawRing(ring, 0.2, 0.045, '#9fdcff')
-      for (const ring of meridianRings) drawRing(ring, 0.13, 0.03, '#9fdcff')
+      // rotate all mesh particles around their cluster centers
+      const particlePoints: { x: number; y: number; z: number }[] = []
+      const hoveredCluster = clusters.findIndex((cluster) => cluster.node.id === hoveredId)
+      for (const cluster of clusters) {
+        const centerWorld = scale(cluster.center, breath)
+        const localBreath = 1 + Math.sin(time / 1500 + cluster.phase) * 0.1
+        for (let i = cluster.start; i < cluster.end; i++) {
+          const particle = particles[i]!
+          const angle = time * particle.speed + particle.phase
+          const ca = Math.cos(angle)
+          const sa = Math.sin(angle)
+          const offset = {
+            x: (particle.offset.x * ca + particle.offset.z * sa) * localBreath,
+            y: particle.offset.y * (1 + Math.sin(time / 1100 + particle.phase * 1.7) * 0.12),
+            z: (-particle.offset.x * sa + particle.offset.z * ca) * localBreath,
+          }
+          particlePoints[i] = project(add(centerWorld, offset))
+        }
+      }
+      for (let i = 0; i < ambient.length; i++) {
+        const particle = ambient[i]!
+        const angle = time * particle.speed + particle.phase
+        const ca = Math.cos(angle)
+        const sa = Math.sin(angle)
+        const offset = {
+          x: particle.offset.x * ca + particle.offset.z * sa,
+          y: particle.offset.y,
+          z: -particle.offset.x * sa + particle.offset.z * ca,
+        }
+        const index = particles.length - ambient.length + i
+        particlePoints[index] = project(scale(offset, breath))
+      }
 
-      // faint network chords
-      for (const line of networkLines) {
-        const a = project(line.a, R * 1.015)
-        const b = project(line.b, R * 1.015)
+      // white mesh inside each cluster
+      for (const edge of meshEdges) {
+        const a = particlePoints[edge.a]!
+        const b = particlePoints[edge.b]!
+        if (!a || !b) continue
         const front = Math.max(0, (a.z + b.z) / 2)
-        ctx.strokeStyle = `rgba(125, 207, 255, ${0.05 + front * 0.12})`
-        ctx.lineWidth = 0.5
+        const edgeCluster = clusters.find((cluster) => edge.a >= cluster.start && edge.a < cluster.end)
+        const isHovered = hoveredCluster >= 0 && edgeCluster === clusters[hoveredCluster]
+        ctx.strokeStyle = rgba(edge.tint, isHovered ? 0.55 : 0.12 + front * 0.32)
+        ctx.lineWidth = isHovered ? 1.1 : 0.65
         ctx.beginPath()
         ctx.moveTo(a.x, a.y)
         ctx.lineTo(b.x, b.y)
         ctx.stroke()
       }
 
-      // real graph edges as surface arcs
-      for (const edge of edges) {
-        const source = realNodes[edge.a]!
-        const target = realNodes[edge.b]!
-        const connected = hoveredId && (source.node.id === hoveredId || target.node.id === hoveredId)
-        const steps = 18
-        let averageZ = 0
+      // inter-cluster links
+      for (const link of links) {
+        const a = clusterPoints[link.a]
+        const b = clusterPoints[link.b]
+        if (!a || !b) continue
+        const connected = hoveredId && (clusters[link.a]?.node.id === hoveredId || clusters[link.b]?.node.id === hoveredId)
+        const front = Math.max(0, (a.z + b.z) / 2)
+        const dx = b.x - a.x
+        const dy = b.y - a.y
+        const mx = (a.x + b.x) / 2 - dy * 0.08
+        const my = (a.y + b.y) / 2 + dx * 0.08
+        ctx.strokeStyle = link.soft
+          ? `rgba(220, 245, 255, ${0.04 + front * 0.09})`
+          : link.kind === 'tree'
+            ? `rgba(255, 226, 160, ${0.05 + front * 0.12})`
+            : `rgba(205, 245, 255, ${0.05 + front * 0.14})`
+        ctx.lineWidth = connected ? 1 : 0.55
         ctx.beginPath()
-        for (let i = 0; i <= steps; i++) {
-          const t = i / steps
-          const dir = slerp(source.dir, target.dir, t)
-          const elevated = 1 + Math.sin(Math.PI * t) * 0.05
-          const point = project(dir, R * elevated)
-          averageZ += point.z
-          if (i === 0) ctx.moveTo(point.x, point.y)
-          else ctx.lineTo(point.x, point.y)
-        }
-        averageZ /= steps + 1
-        const front = Math.max(0, averageZ)
-        const alpha = connected ? 0.5 : edge.kind === 'link' ? 0.05 + front * 0.14 : 0.04 + front * 0.1
-        ctx.strokeStyle = edge.kind === 'link' ? `rgba(125, 220, 255, ${alpha})` : `rgba(240, 200, 115, ${alpha})`
-        ctx.lineWidth = connected ? 1.2 : 0.55
+        ctx.moveTo(a.x, a.y)
+        ctx.quadraticCurveTo(mx, my, b.x, b.y)
         ctx.stroke()
 
-        if (front > 0.1) {
-          const t = ((time / 3200 + edge.phase) % 1 + 1) % 1
-          const dir = slerp(source.dir, target.dir, t)
-          const point = project(dir, R * (1 + Math.sin(Math.PI * t) * 0.05))
-          ctx.fillStyle = `rgba(200, 245, 255, ${0.2 + front * 0.55})`
+        if (!link.soft && front > 0.2) {
+          const t = ((time / 3600 + link.phase) % 1 + 1) % 1
+          const x = (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * mx + t * t * b.x
+          const y = (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * my + t * t * b.y
+          ctx.fillStyle = `rgba(230, 250, 255, ${0.15 + front * 0.35})`
           ctx.beginPath()
-          ctx.arc(point.x, point.y, connected ? 1.7 : 1, 0, TAU)
+          ctx.arc(x, y, 1, 0, TAU)
           ctx.fill()
         }
       }
 
-      // particle cloud
-      for (const particle of particles) {
-        const point = project(particle.dir)
+      // halo: white dust outside the cloud
+      for (const particle of halo) {
+        const angle = time * particle.speed + particle.phase
+        const drift = 1 + Math.sin(angle) * 0.05
+        const world = scale(particle.dir, particle.radius * breath * drift)
+        const point = project(world)
         const front = Math.max(0, point.z)
-        let alpha = particle.alpha * (0.16 + front * 0.84)
-        let size = particle.size * (0.72 + front * 0.5)
-        if (hoveredId && particle.nodeId === hoveredId) {
-          alpha = Math.min(1, alpha * 1.7)
-          size += 0.5
+        const twinkle = 0.6 + Math.sin(time * 0.0013 + particle.phase * 2.1) * 0.4
+        const alpha = particle.alpha * (0.2 + front * 0.8) * twinkle
+        ctx.fillStyle = particle.white
+          ? `rgba(245, 250, 255, ${alpha})`
+          : `rgba(170, 230, 255, ${alpha})`
+        if (particle.size < 0.8) ctx.fillRect(point.x, point.y, particle.size + 0.5, particle.size + 0.5)
+        else {
+          ctx.beginPath()
+          ctx.arc(point.x, point.y, particle.size * (0.8 + front * 0.4), 0, TAU)
+          ctx.fill()
         }
-        if (particle.glow && point.z > 0.05) {
+      }
+
+      // mesh particles
+      for (let i = 0; i < particlePoints.length; i++) {
+        const point = particlePoints[i]
+        if (!point) continue
+        const particle = particles[i]!
+        const front = Math.max(0, point.z)
+        const cluster = clusters.find((item) => i >= item.start && i < item.end)
+        const isHovered = cluster && cluster.node.id === hoveredId
+        const shimmer = 0.8 + Math.sin(time * 0.0018 + particle.phase * 2.4) * 0.2
+        const alpha = Math.min(1, particle.alpha * (0.15 + front * 0.85) * shimmer * (isHovered ? 1.65 : 1))
+        let size = particle.size * (0.7 + front * 0.55) * (isHovered ? 1.3 : 1)
+        if (particle.glow && front > 0.1) {
           const glow = glowCache.get(particle.color) ?? makeGlow(particle.color)
           glowCache.set(particle.color, glow)
-          const glowSize = size * 9
-          ctx.globalAlpha = alpha * 0.55
+          const glowSize = size * 10
+          ctx.globalAlpha = alpha * 0.35
           ctx.drawImage(glow, point.x - glowSize / 2, point.y - glowSize / 2, glowSize, glowSize)
           ctx.globalAlpha = 1
         }
         ctx.fillStyle = rgba(particle.color, alpha)
-        if (size < 1.15) {
+        if (size < 1.05) {
           ctx.fillRect(point.x, point.y, size, size)
         } else {
           ctx.beginPath()
@@ -618,83 +669,37 @@ export function KnowledgeGraph({ data, onOpen }: { data: GraphData | null; onOpe
         }
       }
 
-      // real nodes, tags and hit targets
+      // cluster cores + hover targets
       hits = []
-      const placedTags: { x: number; y: number; w: number; h: number }[] = []
-      let tagCount = 0
-      for (const real of realNodes) {
-        const point = project(real.dir)
-        if (point.z < -0.05) continue
-        const node = real.node
-        const isHovered = hoveredId === node.id
-        const radius = node.type === 'space' ? 2.6 : node.type === 'wiki' ? 2 : 1.4
-        const glow = glowCache.get(node.color) ?? makeGlow(node.color)
-        glowCache.set(node.color, glow)
-        ctx.globalAlpha = Math.max(0.25, point.z)
-        ctx.drawImage(glow, point.x - radius * 12, point.y - radius * 12, radius * 24, radius * 24)
+      for (let i = 0; i < clusters.length; i++) {
+        const cluster = clusters[i]!
+        const point = clusterPoints[i]!
+        if (point.z < -0.1) continue
+        const depth = Math.max(0.25, (point.z + 1) / 2)
+        const glow = glowCache.get(cluster.color) ?? makeGlow(cluster.color)
+        glowCache.set(cluster.color, glow)
+        const coreSize = 13 + cluster.radius * R * 1.4
+        ctx.globalAlpha = depth * 0.9
+        ctx.drawImage(glow, point.x - coreSize / 2, point.y - coreSize / 2, coreSize, coreSize)
         ctx.globalAlpha = 1
-        ctx.fillStyle = node.color
+        ctx.fillStyle = rgba(cluster.color, 0.75 + depth * 0.25)
         ctx.beginPath()
-        ctx.arc(point.x, point.y, isHovered ? radius * 1.5 : radius, 0, TAU)
+        ctx.arc(point.x, point.y, cluster.node.type === 'page' ? 1.4 : 2.4, 0, TAU)
         ctx.fill()
-        if (node.type !== 'page') {
-          ctx.strokeStyle = rgba(node.color, 0.4)
-          ctx.lineWidth = 0.7
+        if (cluster.node.id === hoveredId) {
+          ctx.strokeStyle = rgba(cluster.color, 0.9)
+          ctx.lineWidth = 1
           ctx.beginPath()
-          ctx.arc(point.x, point.y, radius + 5, 0, TAU)
+          ctx.arc(point.x, point.y, Math.max(12, cluster.radius * R * 1.6), 0, TAU)
           ctx.stroke()
         }
-
-        if (point.z > 0.12) {
-          hits.push({ id: node.id, node, x: point.x, y: point.y })
-        }
-
-        if (real.tag && point.z > 0.25 && !compact && tagCount < 18) {
-          const meaningful = node.type !== 'page' || node.metric > 0
-          if (meaningful) {
-            const text = String(Math.max(0, node.metric)).padStart(2, '0')
-            ctx.font = '7.5px ui-monospace, "SF Mono", monospace'
-            const tagWidth = ctx.measureText(text).width + 7
-            const angle = (hashSeed(node.id) % 360) * (Math.PI / 180)
-            const distance = 15 + (hashSeed(node.id) % 4) * 7
-            const rawX = point.x + Math.cos(angle) * distance
-            const rawY = point.y + Math.sin(angle) * distance * 0.8
-            const offsetX = Math.max(6, Math.min(width - tagWidth - 6, rawX))
-            const offsetY = Math.max(6, Math.min(height - 22, rawY))
-            const overlaps = placedTags.some(
-              (box) =>
-                offsetX < box.x + box.w + 3 &&
-                offsetX + tagWidth + 3 > box.x &&
-                offsetY < box.y + box.h + 2 &&
-                offsetY + 12 + 2 > box.y,
-            )
-            if (!overlaps) {
-              placedTags.push({ x: offsetX, y: offsetY, w: tagWidth, h: 12 })
-              tagCount += 1
-              ctx.strokeStyle = rgba(node.color, 0.3)
-              ctx.lineWidth = 0.5
-              ctx.beginPath()
-              ctx.moveTo(point.x + radius, point.y - radius)
-              ctx.lineTo(offsetX, offsetY + 5)
-              ctx.stroke()
-              ctx.fillStyle = 'rgba(5, 14, 20, 0.72)'
-              ctx.fillRect(offsetX, offsetY, tagWidth, 12)
-              ctx.strokeStyle = rgba(node.color, 0.32)
-              ctx.lineWidth = 0.5
-              ctx.strokeRect(offsetX, offsetY, tagWidth, 12)
-              ctx.fillStyle = rgba('#c9f2ff', 0.92)
-              ctx.fillText(text, offsetX + 3.5, offsetY + 8.5)
-            }
-          }
-        }
-
-        if (isHovered) {
-          ctx.strokeStyle = rgba(node.color, 0.95)
-          ctx.lineWidth = 1.1
-          ctx.beginPath()
-          ctx.arc(point.x, point.y, radius + 7, 0, TAU)
-          ctx.stroke()
-        }
+        hits.push({
+          id: cluster.node.id,
+          node: cluster.node,
+          x: point.x,
+          y: point.y,
+          r: Math.max(14, cluster.radius * R * 1.35),
+        })
       }
 
       ctx.globalAlpha = 1
@@ -713,7 +718,7 @@ export function KnowledgeGraph({ data, onOpen }: { data: GraphData | null; onOpe
       let best: { node: GraphNode; distance: number } | null = null
       for (const hit of hits) {
         const distance = Math.hypot(hit.x - x, hit.y - y)
-        if (distance < 15 && (!best || distance < best.distance)) best = { node: hit.node, distance }
+        if (distance < hit.r && (!best || distance < best.distance)) best = { node: hit.node, distance }
       }
       return best?.node ?? null
     }
@@ -755,12 +760,8 @@ export function KnowledgeGraph({ data, onOpen }: { data: GraphData | null; onOpe
       const node = hitTest(point.x, point.y)
       if (node) {
         canvas.style.cursor = 'pointer'
-        if (hoveredId !== node.id) {
-          hoveredId = node.id
-          setTip({ x: event.clientX + 18, y: event.clientY + 16, node })
-        } else {
-          setTip({ x: event.clientX + 18, y: event.clientY + 16, node })
-        }
+        hoveredId = node.id
+        setTip({ x: event.clientX + 18, y: event.clientY + 16, node })
       } else {
         hoveredId = null
         setTip(null)
@@ -794,10 +795,8 @@ export function KnowledgeGraph({ data, onOpen }: { data: GraphData | null; onOpe
       const dt = lastFrame ? Math.min(64, time - lastFrame) : 16
       lastFrame = time
       if (!document.hidden) {
-        if (!dragging) {
-          yaw += dt * 0.000055 + yawVelocity
-          yawVelocity *= 0.94
-        }
+        yaw += yawVelocity
+        yawVelocity *= 0.94
         draw(time, dt)
       }
       raf = requestAnimationFrame(loop)
@@ -808,9 +807,7 @@ export function KnowledgeGraph({ data, onOpen }: { data: GraphData | null; onOpe
     draw(0, 16)
     if (!reduceMotion) raf = requestAnimationFrame(loop)
 
-    const observer = new ResizeObserver(() => {
-      resize()
-    })
+    const observer = new ResizeObserver(() => resize())
     observer.observe(wrap)
     canvas.addEventListener('pointerdown', onPointerDown)
     canvas.addEventListener('pointermove', onPointerMove)
@@ -833,12 +830,8 @@ export function KnowledgeGraph({ data, onOpen }: { data: GraphData | null; onOpe
       <canvas ref={canvasRef} />
       {tip && (
         <div className="graph-tooltip" style={{ left: tip.x + 16, top: tip.y + 14 }}>
-          <span className={`graph-tip-type is-${tip.node.type}`}>
-            {tip.node.type === 'space' ? 'SCENE' : tip.node.type === 'wiki' ? 'WIKI' : 'PAGE'}
-          </span>
           <strong>{tip.node.label}</strong>
           <small>{tip.node.subtitle}</small>
-          <em>点击打开</em>
         </div>
       )}
     </div>
