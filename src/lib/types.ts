@@ -279,6 +279,7 @@ export type GraphNode = {
   type: 'space' | 'wiki' | 'page'
   color: string
   size: number
+  metric: number
   spaceId: string
   wikiId?: string
   slug?: string

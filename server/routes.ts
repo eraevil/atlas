@@ -725,6 +725,7 @@ type GraphNode = {
   type: 'space' | 'wiki' | 'page'
   color: string
   size: number
+  metric: number
   spaceId: string
   wikiId?: string
   slug?: string
@@ -757,6 +758,7 @@ async function buildGraph() {
       type: 'space',
       color: space.color,
       size: 24 + Math.min(10, Math.sqrt(space.pageCount + space.wikis.length) * 1.4),
+      metric: space.pageCount,
       spaceId: space.id,
     }
     nodes.push(spaceNode)
@@ -770,6 +772,7 @@ async function buildGraph() {
         type: 'wiki',
         color: wiki.color,
         size: 8 + Math.min(5, Math.sqrt(wiki.pageCount)),
+        metric: wiki.pageCount,
         spaceId: space.id,
         wikiId: wiki.id,
       }
@@ -790,6 +793,7 @@ async function buildGraph() {
           type: 'page',
           color: '#8fd3ff',
           size: 3 + Math.min(4, page.links.length * 0.8),
+          metric: page.links.length,
           spaceId: space.id,
           wikiId: wiki.id,
           slug: page.slug,

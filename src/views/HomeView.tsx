@@ -115,10 +115,10 @@ export function HomeView({ onCreate }: { onCreate: () => void }) {
           </span>
           <span>NODES {String(graph?.stats.nodes ?? '—').padStart(2, '0')}</span>
           <span>EDGES {String(graph?.stats.edges ?? '—').padStart(2, '0')}</span>
-          <span className="home-telemetry-hint">HOVER · CLICK</span>
+          <span className="home-telemetry-hint">DRAG · HOVER · CLICK</span>
         </div>
 
-        <div className="home-graph-hint">悬停查看 · 点击节点进入场景 / Wiki / 页面</div>
+        <div className="home-graph-hint">拖拽旋转 · 悬停查看 · 点击进入场景 / Wiki / 页面</div>
       </section>
 
       <div className="home-body">
