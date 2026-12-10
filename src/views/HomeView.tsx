@@ -31,6 +31,12 @@ export function HomeView({ onCreate }: { onCreate: () => void }) {
   const wikiCount = spaces.reduce((sum, space) => sum + space.wikis.length, 0)
   const pageCount = spaces.reduce((sum, space) => sum + space.pageCount, 0)
 
+  const homeTitle = data?.site.homeTitle || '知识不是收藏，是生长。'
+  const titleLines = homeTitle
+    .split(/[，,]/)
+    .map((part, index, all) => (index < all.length - 1 ? `${part}，` : part))
+    .filter(Boolean)
+
   const openNode = (node: GraphNode) => {
     if (node.type === 'space') {
       navigate(spacePath(node.spaceId, 'chat'))
@@ -53,10 +59,14 @@ export function HomeView({ onCreate }: { onCreate: () => void }) {
           <div className="home-hero-inner">
             <div className="home-hero-content">
               <div className="home-heading">
-                <h1>{data?.site.homeTitle || '你的知识库'}</h1>
+                <h1>
+                  {titleLines.map((line, index) => (
+                    <span key={`${line}-${index}`} className="home-title-line">{line}</span>
+                  ))}
+                </h1>
                 <span className="home-heading-rule" aria-hidden="true" />
                 <p className="home-subtitle">
-                  {data?.site.homeSubtitle || '把资料整理成按场景组织的 Wiki。'}
+                  {data?.site.homeSubtitle || '把资料整理成按场景组织的 Wiki，让每一次回答都有出处。'}
                 </p>
               </div>
 
@@ -78,23 +88,14 @@ export function HomeView({ onCreate }: { onCreate: () => void }) {
                 </button>
               </div>
 
-              <div className="home-stats home-hero-stats">
-                <div className="home-stat">
-                  <b>{spaces.length}</b>
-                  <span>场景</span>
-                </div>
-                <div className="home-stat">
-                  <b>{wikiCount}</b>
-                  <span>Wiki</span>
-                </div>
-                <div className="home-stat">
-                  <b>{pageCount}</b>
-                  <span>页面</span>
-                </div>
-                <div className="home-stat">
-                  <b>{experts.length}</b>
-                  <span>专家</span>
-                </div>
+              <div className="home-meta">
+                <span><b>{spaces.length}</b> 个场景</span>
+                <i>·</i>
+                <span><b>{wikiCount}</b> 个 Wiki</span>
+                <i>·</i>
+                <span><b>{pageCount}</b> 个页面</span>
+                <i>·</i>
+                <span><b>{experts.length}</b> 个专家</span>
               </div>
             </div>
           </div>

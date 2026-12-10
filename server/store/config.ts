@@ -21,8 +21,8 @@ export const DEFAULT_SYSTEM_PROMPT = `你是 Atlas，一个严谨的个人知识
 export const DEFAULT_SITE: SiteConfig = {
   name: env.appName || 'Atlas',
   tagline: 'LLM WIKI',
-  homeTitle: '你的知识库',
-  homeSubtitle: '把资料整理成按场景组织的 Wiki。',
+  homeTitle: '知识不是收藏，是生长。',
+  homeSubtitle: '把资料整理成按场景组织的 Wiki，让每一次回答都有出处。',
   description: '本地优先、按场景组织的 Wiki 知识库。',
   copyright: `© ${new Date().getFullYear()} Atlas`,
   icp: '',

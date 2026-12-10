@@ -504,9 +504,9 @@ export function KnowledgeGraph({ data, onOpen }: { data: GraphData | null; onOpe
       drawCosmos(time, dt)
 
       const compact = width < 900
-      const centerX = compact ? width * 0.5 : width * 0.76
+      const centerX = compact ? width * 0.5 : width * 0.73
       const centerY = compact ? height * 0.66 : height * 0.5
-      const baseR = compact ? Math.min(width * 0.5, height * 0.26) : Math.min(width * 0.3, height * 0.42)
+      const baseR = compact ? Math.min(width * 0.5, height * 0.26) : Math.min(width * 0.32, height * 0.43)
       const breath = 1 + Math.sin(time / 2800) * 0.035
       const R = baseR * breath
       const cosYaw = Math.cos(yaw)
