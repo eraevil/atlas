@@ -167,6 +167,7 @@ export type RawSource = {
   originalName?: string
   size?: number
   file?: string
+  imageCount?: number
 }
 
 export type FormatInfo = {

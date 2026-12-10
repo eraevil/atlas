@@ -130,6 +130,11 @@ export const api = {
     request<{ title: string; content: string }>(
       `/spaces/${encodeURIComponent(spaceId)}/wikis/${encodeURIComponent(wikiId)}/raw/${encodeURIComponent(rawId)}`,
     ),
+  extractRawImages: (spaceId: string, wikiId: string, rawId: string) =>
+    request<{ count: number; warnings: string[] }>(
+      `/spaces/${encodeURIComponent(spaceId)}/wikis/${encodeURIComponent(wikiId)}/raw/${encodeURIComponent(rawId)}/images`,
+      { method: 'POST' },
+    ),
   deleteRaw: (spaceId: string, wikiId: string, rawId: string) =>
     request<{ ok: true }>(
       `/spaces/${encodeURIComponent(spaceId)}/wikis/${encodeURIComponent(wikiId)}/raw/${encodeURIComponent(rawId)}`,

@@ -28,7 +28,9 @@ import type { ChatMessage, Provider, Session, WikiPage } from './types.js'
 import { ApiError, badRequest, clampNumber, openSse, route, str, strList } from './util/http.js'
 import { fetchUrl } from './util/fetchPage.js'
 import { extractBuffer, FORMATS, MAX_UPLOAD_BYTES } from './extract/index.js'
-import { getRawAsset, imagesForCitations, imagesForMountedWikis, imagesForPage } from './wiki/assets.js'
+import { getRawAsset, imagesForCitations, imagesForMountedWikis, imagesForPage, storeRawImages } from './wiki/assets.js'
+import { extractImages } from './extract/images.js'
+import fsp from 'node:fs/promises'
 import { discardStaged, readStaged, stageUpload } from './store/uploads.js'
 import { assertSafeSegment } from './util/fsx.js'
 import { buildContext } from './wiki/context.js'
@@ -246,6 +248,15 @@ export function createRouter(): express.Router {
 
   api.get('/spaces/:spaceId/wikis/:wikiId/raw/:rawId', route(async (req, res) => {
     res.json(await store.getRawSource(req.params.spaceId!, req.params.wikiId!, req.params.rawId!))
+  }))
+
+  api.post('/spaces/:spaceId/wikis/:wikiId/raw/:rawId/images', route(async (req, res) => {
+    const { spaceId, wikiId, rawId } = req.params as { spaceId: string; wikiId: string; rawId: string }
+    const file = await store.getRawSourceFile(spaceId, wikiId, rawId)
+    const buffer = await fsp.readFile(file.path)
+    const extracted = await extractImages(buffer, file.name)
+    const count = await storeRawImages(spaceId, wikiId, rawId, extracted.images)
+    res.json({ count, warnings: extracted.warnings })
   }))
 
   api.get('/spaces/:spaceId/wikis/:wikiId/raw/:rawId/assets/:file', route(async (req, res) => {

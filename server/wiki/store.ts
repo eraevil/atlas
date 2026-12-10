@@ -391,6 +391,10 @@ export async function listRawSources(spaceId: string, wikiId: string): Promise<R
     try {
       const raw = await readText(path.join(rawDir(spaceId, wikiId), file))
       const { data, body } = splitFrontmatter(raw)
+      const assets = await readJson<{ images?: unknown[] }>(
+        path.join(rawDir(spaceId, wikiId), 'assets', id, 'index.json'),
+        { images: [] },
+      )
       out.push({
         id,
         title: typeof data.title === 'string' ? data.title : id,
@@ -401,6 +405,7 @@ export async function listRawSources(spaceId: string, wikiId: string): Promise<R
         originalName: typeof data.originalName === 'string' ? data.originalName : undefined,
         size: typeof data.size === 'number' ? data.size : undefined,
         file: typeof data.file === 'string' ? data.file : undefined,
+        imageCount: Array.isArray(assets.images) ? assets.images.length : 0,
       })
     } catch {
       /* ignore */

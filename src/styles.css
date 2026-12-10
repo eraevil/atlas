@@ -4507,3 +4507,16 @@ kbd {
     height: 82px;
   }
 }
+
+.raw-image-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  color: var(--accent);
+  border: 1px solid var(--accent-line);
+  border-radius: 4px;
+  padding: 1px 4px;
+  white-space: nowrap;
+}

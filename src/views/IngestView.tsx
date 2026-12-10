@@ -7,6 +7,8 @@ import {
   Download,
   FileText,
   FileUp,
+  ImagePlus,
+  Images,
   Globe,
   Loader2,
   Play,
@@ -71,6 +73,7 @@ export function IngestView({ space, defaultWikiId }: { space: Space; defaultWiki
   const [fileToken, setFileToken] = useState<string | undefined>()
   const [queue, setQueue] = useState<QueueItem[]>([])
   const [extracting, setExtracting] = useState('')
+  const [extractingRaw, setExtractingRaw] = useState('')
   const [fetching, setFetching] = useState(false)
   const [dragOver, setDragOver] = useState(false)
   const [sources, setSources] = useState<RawSource[]>([])
@@ -339,6 +342,22 @@ export function IngestView({ space, defaultWikiId }: { space: Space; defaultWiki
       setPreview({ source, content: raw.content })
     } catch (err) {
       toast(errorMessage(err), 'error')
+    }
+  }
+
+  const extractRawImages = async (source: RawSource) => {
+    setExtractingRaw(source.id)
+    try {
+      const result = await api.extractRawImages(space.id, wikiId, source.id)
+      await loadSources()
+      toast(
+        result.count > 0 ? `提取到 ${result.count} 张图片` : '这份资料里没有找到可用的图片',
+        result.count > 0 ? 'success' : 'info',
+      )
+    } catch (err) {
+      toast(errorMessage(err), 'error')
+    } finally {
+      setExtractingRaw('')
     }
   }
 
@@ -729,6 +748,19 @@ export function IngestView({ space, defaultWikiId }: { space: Space; defaultWiki
                     <span className="raw-title">{source.title}</span>
                     <span className="raw-meta">{formatDateTime(source.createdAt)}</span>
                   </button>
+                  {source.imageCount ? (
+                    <span className="raw-image-count" title="文档图片">
+                      <Images size={10} /> {source.imageCount}
+                    </span>
+                  ) : source.file ? (
+                    <IconButton
+                      label="从原文件提取图片"
+                      onClick={() => extractRawImages(source)}
+                      disabled={Boolean(extractingRaw)}
+                    >
+                      {extractingRaw === source.id ? <Loader2 size={13} className="spin" /> : <ImagePlus size={13} />}
+                    </IconButton>
+                  ) : null}
                   {source.file && (
                     <a
                       className="raw-download"

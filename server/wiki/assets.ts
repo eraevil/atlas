@@ -43,6 +43,7 @@ export async function storeRawImages(
 ): Promise<number> {
   if (!images.length) return 0
   const dir = assetsDir(spaceId, wikiId, rawId)
+  await fsp.rm(dir, { recursive: true, force: true })
   await ensureDir(dir)
   const entries: RawImageEntry[] = []
   for (const [index, image] of images.entries()) {
