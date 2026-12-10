@@ -11,6 +11,7 @@ import { WelcomeView } from './views/WelcomeView'
 import { SpacePage } from './views/SpacePage'
 import { SettingsView } from './views/SettingsView'
 import { ExpertsView } from './views/ExpertsView'
+import { HomeView } from './views/HomeView'
 
 export default function App() {
   return (
@@ -34,9 +35,6 @@ function Shell() {
 
   useEffect(() => {
     if (!data) return
-    if (route.name === 'home' && data.spaces.length) {
-      navigate(spacePath(data.spaces[0]!.id, 'chat'))
-    }
     if (route.name === 'space' && !data.spaces.some((space) => space.id === route.spaceId)) {
       navigate(data.spaces.length ? spacePath(data.spaces[0]!.id, 'chat') : '#/')
     }
@@ -85,6 +83,22 @@ function Shell() {
         <WelcomeView onCreate={() => setCreateOpen(true)} />
         <CreateSpaceModal open={createOpen} onClose={() => setCreateOpen(false)} />
       </>
+    )
+  }
+
+  if (route.name === 'home') {
+    return (
+      <ShellFrame
+        activeSpaceId={undefined}
+        sidebarOpen={sidebarOpen}
+        setSidebarOpen={setSidebarOpen}
+        onCreate={() => setCreateOpen(true)}
+        createOpen={createOpen}
+        closeCreate={() => setCreateOpen(false)}
+        title="首页"
+      >
+        <HomeView onCreate={() => setCreateOpen(true)} />
+      </ShellFrame>
     )
   }
 

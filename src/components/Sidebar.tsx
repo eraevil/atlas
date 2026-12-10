@@ -1,4 +1,4 @@
-import { Database, Plus, Settings2, Sparkles, Webhook, X } from 'lucide-react'
+import { Database, LayoutDashboard, Plus, Settings2, Sparkles, Webhook, X } from 'lucide-react'
 import { useApp } from '../lib/app-context'
 import { navigate, spacePath, useRoute } from '../lib/router'
 import type { Space } from '../lib/types'
@@ -24,21 +24,39 @@ export function Sidebar({
     navigate(spacePath(space.id, 'chat'))
     onClose()
   }
+  const goHome = () => {
+    navigate('#/')
+    onClose()
+  }
 
   return (
     <>
       <div className={cn('scrim', open && 'is-visible')} onClick={onClose} />
       <aside className={cn('sidebar', open && 'is-open')}>
         <div className="brand">
-          <img src="/atlas.svg" alt="" width={28} height={28} />
-          <div className="brand-text">
-            <strong>Atlas</strong>
-            <span>LLM WIKI</span>
-          </div>
+          <button type="button" className="brand-main" onClick={goHome} title="返回首页">
+            <img src="/atlas.svg" alt="" width={28} height={28} />
+            <div className="brand-text">
+              <strong>Atlas</strong>
+              <span>LLM WIKI</span>
+            </div>
+          </button>
           <IconButton label="关闭菜单" className="sidebar-close" onClick={onClose}>
             <X size={16} />
           </IconButton>
         </div>
+
+        <nav className="sidebar-nav">
+          <button
+            type="button"
+            className={cn('home-link', route.name === 'home' && 'is-active')}
+            onClick={goHome}
+          >
+            <LayoutDashboard size={15} />
+            首页
+            <span className="home-link-meta">总览</span>
+          </button>
+        </nav>
 
         <div className="sidebar-section">
           <div className="sidebar-label">
