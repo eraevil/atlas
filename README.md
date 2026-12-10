@@ -1,8 +1,12 @@
 <div align="center">
-  <img src="docs/screenshots/home.jpg" alt="Atlas — 知识图谱工作台" width="100%" />
+  <img src="docs/screenshots/home.jpg" alt="Atlas — 会呼吸的知识云" width="100%" />
 </div>
 
 <h1 align="center">Atlas</h1>
+
+<p align="center">
+  <a href="https://github.com/eraevil/atlas/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/eraevil/atlas/actions/workflows/ci.yml/badge.svg" /></a>
+</p>
 
 <p align="center">
   <strong>把资料「编译」成可以对话的 Wiki，而不是每次提问都从零检索。</strong><br/>
@@ -69,7 +73,7 @@ Atlas 是 [Andrej Karpathy 的 LLM Wiki 方法论](https://gist.github.com/karpa
 要求：**Node.js ≥ 20.11**（推荐 22 LTS）。
 
 ```bash
-git clone <this-repo> atlas-wiki
+git clone https://github.com/eraevil/atlas.git atlas-wiki
 cd atlas-wiki
 npm install
 npm run dev
@@ -151,6 +155,8 @@ Atlas 只要求接口兼容 `POST {baseUrl}/chat/completions`。常见配置：
 
 页面上只显示相对路径 `data/`，不会暴露服务器上的绝对路径。
 
+![系统管理](docs/screenshots/admin.jpg)
+
 ## 支持的资料格式
 
 | 类型 | 扩展名 | 解析行为 |
@@ -186,8 +192,6 @@ Atlas 只要求接口兼容 `POST {baseUrl}/chat/completions`。常见配置：
 - 点击缩略图可以放大查看、下载原图；
 - 已经摄入过的旧资料，可以在「原始资料」右侧点图片按钮，从归档的原文件补抽图片，无需重新摄入；
 - 单份资料最多抽取 24 张图、单张 ≤ 6MB，过小（<48px）的图标会跳过。
-
-![文档图片](/docs/screenshots/images.jpg)
 
 > 注意：图片是**展示**，不是**理解**。当前接入的文本模型看不到图片内容，只会根据文字作答；
 > 如果希望模型真正「看懂」图表，需要换成支持视觉输入的模型（可作为下一步扩展）。
@@ -306,7 +310,7 @@ docker compose up -d --build
 sudo useradd -r -s /usr/sbin/nologin atlas
 sudo mkdir -p /opt/atlas && sudo chown atlas:atlas /opt/atlas
 
-git clone <this-repo> /opt/atlas
+git clone https://github.com/eraevil/atlas.git /opt/atlas
 cd /opt/atlas
 npm ci
 npm run build
@@ -434,6 +438,12 @@ docs/              架构说明与截图
 - **单用户密码门禁**：适合个人或小团队自托管，不做多租户权限。
 - **答案回填 Wiki**：目前需要手动「新建页面」粘贴，后续会加一键沉淀。
 - **专家 API 无内建配额**：只有 Key 吊销和专家停用，生产环境建议在网关层做限流与审计。
+
+## License
+
+[MIT](LICENSE) © 2026 eraevil
+
+欢迎提交 Issue 和 Pull Request。开发与测试方式见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。
 
 ## 致谢
 
