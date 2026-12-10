@@ -591,7 +591,7 @@ export function createRouter(): express.Router {
         {
           provider,
           model,
-          messages: [...history, { role: 'user', content: question }],
+          messages: [{ role: 'system', content: system }, ...history, { role: 'user', content: question }],
           temperature,
           maxTokens: config.settings.maxTokens,
           signal: controller.signal,
