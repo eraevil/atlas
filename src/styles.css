@@ -5109,8 +5109,9 @@ kbd {
   border-bottom: 1px solid var(--line-soft);
   background:
     radial-gradient(1000px 620px at 74% 42%, rgba(125, 207, 255, 0.1), transparent 64%),
+    radial-gradient(900px 540px at 34% 68%, rgba(118, 92, 255, 0.09), transparent 66%),
     radial-gradient(760px 460px at 22% -10%, rgba(226, 180, 92, 0.11), transparent 66%),
-    #07080b;
+    #05060a;
   isolation: isolate;
 }
 
@@ -5158,11 +5159,11 @@ kbd {
   pointer-events: none;
   background: linear-gradient(
     90deg,
-    #07080b 0%,
-    rgba(7, 8, 11, 0.94) 26%,
-    rgba(7, 8, 11, 0.72) 43%,
-    rgba(7, 8, 11, 0.18) 64%,
-    transparent 82%
+    rgba(5, 6, 10, 0.94) 0%,
+    rgba(5, 6, 10, 0.82) 24%,
+    rgba(5, 6, 10, 0.52) 44%,
+    rgba(5, 6, 10, 0.16) 64%,
+    transparent 84%
   );
 }
 
@@ -5172,8 +5173,8 @@ kbd {
   z-index: 3;
   pointer-events: none;
   background:
-    radial-gradient(circle at 74% 42%, transparent 0 30%, rgba(7, 8, 11, 0.35) 100%),
-    linear-gradient(180deg, transparent 72%, #07080b 100%);
+    radial-gradient(circle at 74% 42%, transparent 0 30%, rgba(5, 6, 10, 0.3) 100%),
+    linear-gradient(180deg, transparent 74%, #07080b 100%);
 }
 
 .home-scanline {
@@ -5848,10 +5849,10 @@ kbd {
 
 @media (max-width: 960px) {
   .home-hero {
-    min-height: 500px;
+    min-height: 620px;
   }
   .knowledge-graph {
-    opacity: 0.55;
+    opacity: 0.82;
   }
   .home-aurora {
     filter: blur(34px);
@@ -5859,14 +5860,15 @@ kbd {
   .home-hero::after {
     background: linear-gradient(
       180deg,
-      rgba(7, 8, 11, 0.9) 0%,
-      rgba(7, 8, 11, 0.72) 42%,
-      rgba(7, 8, 11, 0.5) 68%,
-      #07080b 100%
+      rgba(5, 6, 10, 0.86) 0%,
+      rgba(5, 6, 10, 0.6) 42%,
+      rgba(5, 6, 10, 0.22) 70%,
+      rgba(5, 6, 10, 0.12) 88%,
+      rgba(7, 8, 11, 0.92) 100%
     );
   }
   .home-hero-inner {
-    min-height: 500px;
+    min-height: 620px;
     padding: 34px 16px 30px;
     align-items: flex-start;
   }

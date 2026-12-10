@@ -756,7 +756,7 @@ async function buildGraph() {
       subtitle: `${space.wikis.length} wiki · ${space.pageCount} 页`,
       type: 'space',
       color: space.color,
-      size: 13 + Math.min(7, Math.sqrt(space.pageCount + space.wikis.length)),
+      size: 24 + Math.min(10, Math.sqrt(space.pageCount + space.wikis.length) * 1.4),
       spaceId: space.id,
     }
     nodes.push(spaceNode)
@@ -769,7 +769,7 @@ async function buildGraph() {
         subtitle: `${wiki.pageCount} 页`,
         type: 'wiki',
         color: wiki.color,
-        size: 7 + Math.min(4, Math.sqrt(wiki.pageCount)),
+        size: 8 + Math.min(5, Math.sqrt(wiki.pageCount)),
         spaceId: space.id,
         wikiId: wiki.id,
       }
@@ -789,7 +789,7 @@ async function buildGraph() {
           subtitle: page.links.length ? `${page.links.length} 条双链` : '页面',
           type: 'page',
           color: '#8fd3ff',
-          size: 2.6 + Math.min(3.4, page.links.length * 0.7),
+          size: 3 + Math.min(4, page.links.length * 0.8),
           spaceId: space.id,
           wikiId: wiki.id,
           slug: page.slug,
