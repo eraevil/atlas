@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/screenshots/welcome.jpg" alt="Atlas — 把资料编译成 Wiki" width="100%" />
+  <img src="docs/screenshots/home.jpg" alt="Atlas — 知识图谱工作台" width="100%" />
 </div>
 
 <h1 align="center">Atlas</h1>
@@ -36,6 +36,8 @@ Atlas 是 [Andrej Karpathy 的 LLM Wiki 方法论](https://gist.github.com/karpa
 一切状态都是 `data/` 下的 Markdown 和 JSON：可以直接 `git`、`rsync`、用 Obsidian 打开。
 
 ## 界面
+
+首页是一张实时知识图谱：场景、Wiki、页面和双链会作为发光节点浮在深空里，悬停查看、点击直接进入；下面是场景与专家入口。
 
 | 对话：挂载 Wiki，答案带编号引用 | Wiki：索引、页面与双链 |
 | --- | --- |

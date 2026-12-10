@@ -366,6 +366,12 @@ export function createRouter(): express.Router {
     res.json({ settings })
   }))
 
+  // ------------------------------------------------------------ knowledge graph
+
+  api.get('/graph', route(async (_req, res) => {
+    res.json(await buildGraph())
+  }))
+
   // ------------------------------------------------------------ experts / API
 
   api.get('/experts', route(async (_req, res) => {
@@ -710,6 +716,114 @@ async function buildProbeProvider(body: Record<string, unknown>): Promise<Provid
     headers: body.headers && typeof body.headers === 'object' ? (body.headers as Record<string, string>) : {},
     createdAt: new Date().toISOString(),
   }
+}
+
+type GraphNode = {
+  id: string
+  label: string
+  subtitle: string
+  type: 'space' | 'wiki' | 'page'
+  color: string
+  size: number
+  spaceId: string
+  wikiId?: string
+  slug?: string
+}
+
+type GraphEdge = { source: string; target: string; kind: 'tree' | 'link' }
+
+let graphCache: { at: number; data: { nodes: GraphNode[]; edges: GraphEdge[]; stats: Record<string, number> } } | null = null
+
+async function buildGraph() {
+  if (graphCache && Date.now() - graphCache.at < 15000) return graphCache.data
+  const spaces = await store.listSpaces()
+  const nodes: GraphNode[] = []
+  const edges: GraphEdge[] = []
+  const seenEdges = new Set<string>()
+  const addEdge = (source: string, target: string, kind: GraphEdge['kind']) => {
+    const key = `${kind}:${source}->${target}`
+    if (seenEdges.has(key) || source === target) return
+    seenEdges.add(key)
+    edges.push({ source, target, kind })
+  }
+
+  const MAX_NODES = 170
+  for (const space of spaces.slice(0, 12)) {
+    if (nodes.length >= MAX_NODES) break
+    const spaceNode: GraphNode = {
+      id: `space:${space.id}`,
+      label: space.name,
+      subtitle: `${space.wikis.length} wiki · ${space.pageCount} 页`,
+      type: 'space',
+      color: space.color,
+      size: 13 + Math.min(7, Math.sqrt(space.pageCount + space.wikis.length)),
+      spaceId: space.id,
+    }
+    nodes.push(spaceNode)
+
+    for (const wiki of space.wikis.slice(0, 6)) {
+      if (nodes.length >= MAX_NODES) break
+      const wikiNode: GraphNode = {
+        id: `wiki:${space.id}:${wiki.id}`,
+        label: wiki.name,
+        subtitle: `${wiki.pageCount} 页`,
+        type: 'wiki',
+        color: wiki.color,
+        size: 7 + Math.min(4, Math.sqrt(wiki.pageCount)),
+        spaceId: space.id,
+        wikiId: wiki.id,
+      }
+      nodes.push(wikiNode)
+      addEdge(spaceNode.id, wikiNode.id, 'tree')
+
+      const pages = await store.listPages(space.id, wiki.id)
+      const sampled = [...pages]
+        .sort((a, b) => b.links.length - a.links.length || b.meta.updated.localeCompare(a.meta.updated))
+        .slice(0, 24)
+      for (const page of sampled) {
+        if (nodes.length >= MAX_NODES) break
+        const id = `page:${space.id}:${wiki.id}:${page.slug}`
+        nodes.push({
+          id,
+          label: page.meta.title,
+          subtitle: page.links.length ? `${page.links.length} 条双链` : '页面',
+          type: 'page',
+          color: '#8fd3ff',
+          size: 2.6 + Math.min(3.4, page.links.length * 0.7),
+          spaceId: space.id,
+          wikiId: wiki.id,
+          slug: page.slug,
+        })
+        addEdge(wikiNode.id, id, 'tree')
+      }
+
+      for (const page of sampled) {
+        const source = `page:${space.id}:${wiki.id}:${page.slug}`
+        if (!nodes.some((node) => node.id === source)) continue
+        for (const link of page.links) {
+          const target = store.resolvePageRef(sampled, link)
+          if (!target || target.slug === page.slug) continue
+          const targetId = `page:${space.id}:${wiki.id}:${target.slug}`
+          if (!nodes.some((node) => node.id === targetId)) continue
+          addEdge(source, targetId, 'link')
+        }
+      }
+    }
+  }
+
+  const data = {
+    nodes,
+    edges,
+    stats: {
+      spaces: spaces.length,
+      wikis: spaces.reduce((sum, space) => sum + space.wikis.length, 0),
+      pages: spaces.reduce((sum, space) => sum + space.pageCount, 0),
+      nodes: nodes.length,
+      edges: edges.length,
+    },
+  }
+  graphCache = { at: Date.now(), data }
+  return data
 }
 
 async function parseExpertMounts(raw: unknown): Promise<ExpertMount[]> {

@@ -270,3 +270,28 @@ export type Expert = {
   keys: ExpertKey[]
   stats: { requests: number; lastUsedAt?: string }
 }
+
+
+export type GraphNode = {
+  id: string
+  label: string
+  subtitle: string
+  type: 'space' | 'wiki' | 'page'
+  color: string
+  size: number
+  spaceId: string
+  wikiId?: string
+  slug?: string
+}
+
+export type GraphEdge = {
+  source: string
+  target: string
+  kind: 'tree' | 'link'
+}
+
+export type GraphData = {
+  nodes: GraphNode[]
+  edges: GraphEdge[]
+  stats: { spaces: number; wikis: number; pages: number; nodes: number; edges: number }
+}

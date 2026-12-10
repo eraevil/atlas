@@ -152,6 +152,9 @@ const run = async () => {
   const search = await api(`/search?spaceId=${space.id}&wikiIds=${encodeURIComponent(wiki.id)}&q=${encodeURIComponent('维护成本')}`)
   check('bm25 search', search.hits.length > 0, `${search.hits.length} hits`)
 
+  const graph = await api('/graph')
+  check('home graph', graph.nodes.length > 2 && graph.edges.length > 0, `${graph.stats.nodes} nodes / ${graph.stats.edges} edges`)
+
   // ---- multi-format upload + original attachment -------------------------
   const pdfDoc = await PDFDocument.create()
   const page = pdfDoc.addPage([595, 842])

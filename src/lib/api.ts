@@ -12,6 +12,7 @@ import type {
   SearchHit,
   Expert,
   ExtractResult,
+  GraphData,
   Session,
   SessionSummary,
   Settings,
@@ -183,6 +184,7 @@ export const api = {
   rawFileUrl: (spaceId: string, wikiId: string, rawId: string) =>
     `/api/spaces/${encodeURIComponent(spaceId)}/wikis/${encodeURIComponent(wikiId)}/raw/${encodeURIComponent(rawId)}/file`,
 
+  graph: () => request<GraphData>('/graph'),
   experts: () => request<{ experts: Expert[] }>('/experts'),
   createExpert: (body: Record<string, unknown>) => request<{ expert: Expert }>('/experts', json(body)),
   updateExpert: (id: string, body: Record<string, unknown>) =>
