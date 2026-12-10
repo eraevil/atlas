@@ -72,6 +72,19 @@ export type WikiPage = {
   links: string[]
 }
 
+export type ChatImage = {
+  url: string
+  label: string
+  mime: string
+  width?: number
+  height?: number
+  wikiId: string
+  wikiName: string
+  rawId: string
+  page?: number
+  slide?: number
+}
+
 export type Citation = {
   index: number
   wikiId: string
@@ -81,6 +94,7 @@ export type Citation = {
   heading: string
   excerpt: string
   score: number
+  sources?: string[]
 }
 
 export type ChatMessage = {
@@ -89,6 +103,7 @@ export type ChatMessage = {
   content: string
   reasoning?: string
   citations?: Citation[]
+  images?: ChatImage[]
   createdAt: string
   providerName?: string
   model?: string

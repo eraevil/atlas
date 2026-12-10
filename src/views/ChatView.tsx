@@ -16,9 +16,10 @@ import {
 import { api, errorMessage, streamSse } from '../lib/api'
 import { useApp } from '../lib/app-context'
 import { Markdown } from '../components/Markdown'
+import { ImageGallery } from '../components/ImageGallery'
 import { useToast } from '../components/Toast'
 import { Button, EmptyState, IconButton, Modal } from '../components/ui'
-import type { ChatMessage, Citation, SessionSummary, Space } from '../lib/types'
+import type { ChatImage, ChatMessage, Citation, SessionSummary, Space } from '../lib/types'
 import { cn, formatDateTime, relativeTime } from '../lib/utils'
 
 type Pending = { content: string; reasoning: string; citations: Citation[] }
@@ -31,6 +32,7 @@ type ChatMeta = {
   providerName: string
   contextChars: number
   contextPages: number
+  images: ChatImage[]
 }
 
 export function ChatView({
@@ -445,13 +447,16 @@ export function ChatView({
                       </details>
                     )}
                     {pending.content ? (
-                      <Markdown
-                        content={pending.content}
-                        citations={pending.citations}
-                        resolveWikiLink={resolveWikiLink}
-                        onCite={setCitation}
-                        onWikiLink={openWikiLink}
-                      />
+                      <>
+                        <Markdown
+                          content={pending.content}
+                          citations={pending.citations}
+                          resolveWikiLink={resolveWikiLink}
+                          onCite={setCitation}
+                          onWikiLink={openWikiLink}
+                        />
+                        <ImageGallery images={meta?.images} />
+                      </>
                     ) : (
                       <div className="thinking-line">
                         <Loader2 size={14} className="spin" />
@@ -739,6 +744,7 @@ function MessageItem({
           onCite={onCite}
           onWikiLink={onWikiLink}
         />
+        <ImageGallery images={message.images} />
         {message.error && <div className="msg-error">生成中断，以上是已生成的内容。</div>}
         {!isUser && (
           <div className="msg-foot">

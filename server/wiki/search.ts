@@ -9,6 +9,7 @@ export type Chunk = {
   title: string
   heading: string
   text: string
+  sources: string[]
   tokens: string[]
   tf: Map<string, number>
   length: number
@@ -124,6 +125,7 @@ function buildChunks(pages: WikiPage[], wikiId: string, wikiName: string): Chunk
           title: page.meta.title,
           heading,
           text,
+          sources: page.meta.sources,
           tokens,
           tf,
           length: tokens.length,

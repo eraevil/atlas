@@ -5,6 +5,7 @@ import type {
   LintReport,
   PageSummary,
   PageType,
+  ChatImage,
   Provider,
   ProviderTestResult,
   RawSource,
@@ -91,7 +92,7 @@ export const api = {
       `/spaces/${encodeURIComponent(spaceId)}/wikis/${encodeURIComponent(wikiId)}/pages`,
     ),
   getPage: (spaceId: string, wikiId: string, slug: string) =>
-    request<{ page: WikiPage; backlinks: { slug: string; title: string }[]; wiki: WikiMeta }>(
+    request<{ page: WikiPage; backlinks: { slug: string; title: string }[]; wiki: WikiMeta; images: ChatImage[] }>(
       `/spaces/${encodeURIComponent(spaceId)}/wikis/${encodeURIComponent(wikiId)}/pages/${encodeURIComponent(slug)}`,
     ),
   createPage: (spaceId: string, wikiId: string, body: { title: string; type?: PageType; tags?: string[]; body?: string }) =>

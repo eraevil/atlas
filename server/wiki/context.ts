@@ -78,6 +78,7 @@ export async function buildContext(
       heading: chunk.heading,
       excerpt: makeSnippet(text, query, 420),
       score: Math.round(score * 1000) / 1000,
+      sources: chunk.sources,
     }
     citations.push(citation)
     evidenceParts.push(`[${citation.index}] 《${chunk.title}》${chunk.heading ? ` › ${chunk.heading}` : ''} · ${chunk.wikiName}\n${text}`)

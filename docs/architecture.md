@@ -35,7 +35,8 @@ data/
 │       ├── log.md                  追加式操作日志
 │       ├── pages/<slug>.md         Wiki 页面（frontmatter + Markdown）
 │       ├── raw/<id>.md             原始资料（抽取文本 + 来源元数据）
-│       └── raw/files/<id>.<ext>    上传的原始文件（PDF/DOCX/PPTX/…）
+│       ├── raw/files/<id>.<ext>    上传的原始文件（PDF/DOCX/PPTX/…）
+│       └── raw/assets/<rawId>/     文档内嵌图片 + index.json
 ├── tmp/                            上传解析后的暂存（6 小时自动清理）
 └── sessions/<sessionId>.json       对话历史
 ```
@@ -57,6 +58,8 @@ Wiki 目录当作 vault 打开；也可以单独 `git init` 获得版本历史�
 | `server/ingest.ts` | 两步摄入：分段规划 → 逐页写作 → 重建索引 |
 | `server/extract/*` | PDF / DOCX / PPTX / XLSX / EPUB / ODT / HTML / Notebook 文本抽取 |
 | `server/store/uploads.ts` | 上传暂存、原始文件归档、过期清理 |
+| `server/extract/images.ts` | PDF / Office / EPUB 内嵌图片抽取（PDF 用 pdf.js operator list + 纯 JS PNG 编码） |
+| `server/wiki/assets.ts` | 图片归档、鉴权访问、引用页面 → 图片的关联 |
 | `server/wiki/lint.ts` | 断链、孤儿页、重复标题、索引漂移等体检 |
 | `server/util/fetchPage.ts` | 网页抓取 + 正文抽取 + SSRF 防护 |
 
@@ -87,6 +90,8 @@ Wiki 目录当作 vault 打开；也可以单独 `git init` 获得版本历史�
 ⑤ 落盘：写 pages/*.md（frontmatter 由服务端生成）
    ▼
 ⑥ 记账：重建 index.md、追加 log.md、失效检索缓存
+   │
+   └─ 若上传的是 PDF/Office/EPUB，同时把内嵌图片存到 raw/assets/<rawId>/
 ```
 
 上传走 `POST /api/extract`（原始字节，32MB 上限），返回抽取文本与一个暂存 token；

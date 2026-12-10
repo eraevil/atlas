@@ -3,12 +3,28 @@ import test from 'node:test'
 import JSZip from 'jszip'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import { extractBuffer } from './index.js'
+import { extractImages } from './images.js'
 import { decodeTextBuffer } from '../util/text.js'
+import { encodePng } from '../util/png.js'
 
-async function zip(files: Record<string, string>): Promise<Buffer> {
+async function zip(files: Record<string, string | Buffer>): Promise<Buffer> {
   const archive = new JSZip()
   for (const [name, content] of Object.entries(files)) archive.file(name, content)
   return archive.generateAsync({ type: 'nodebuffer' })
+}
+
+function samplePng(width = 120, height = 80): Buffer {
+  const rgba = new Uint8Array(width * height * 4)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4
+      rgba[i] = x < width / 2 ? 210 : 40
+      rgba[i + 1] = 90
+      rgba[i + 2] = y < height / 2 ? 40 : 180
+      rgba[i + 3] = 255
+    }
+  }
+  return encodePng(width, height, rgba)
 }
 
 async function pdf(text: string): Promise<Buffer> {
@@ -24,6 +40,51 @@ const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
 <Default Extension="xml" ContentType="application/xml"/>
 </Types>`
+
+test('pdf embedded image extraction', async () => {
+  const doc = await PDFDocument.create()
+  const page = doc.addPage([595, 842])
+  const png = samplePng()
+  const image = await doc.embedPng(png)
+  page.drawImage(image, { x: 50, y: 500, width: 240, height: 160 })
+  const buffer = Buffer.from(await doc.save())
+  const result = await extractImages(buffer, 'with-image.pdf')
+  assert.equal(result.images.length, 1)
+  assert.equal(result.images[0]!.mime, 'image/png')
+  assert.equal(result.images[0]!.page, 1)
+  assert.equal(result.images[0]!.width, 120)
+  assert.equal(result.images[0]!.data.subarray(1, 4).toString(), 'PNG')
+})
+
+test('docx embedded images keep alt text', async () => {
+  const buffer = await zip({
+    '[Content_Types].xml': CONTENT_TYPES,
+    'word/document.xml': `<w:document xmlns:w="w" xmlns:wp="wp"><w:body><w:p><w:r><w:drawing><wp:docPr id="1" name="pic" descr="架构图"/></w:drawing></w:r></w:p></w:body></w:document>`,
+    'word/media/image1.png': samplePng(),
+  })
+  const result = await extractImages(buffer, 'doc.docx')
+  assert.equal(result.images.length, 1)
+  assert.equal(result.images[0]!.label, '架构图')
+  assert.ok(result.images[0]!.width === 120)
+})
+
+test('pptx embedded images map to slides', async () => {
+  const buffer = await zip({
+    'ppt/presentation.xml': '<presentation/>',
+    'ppt/slides/slide2.xml': '<p:sld/>',
+    'ppt/slides/_rels/slide2.xml.rels': `<Relationships><Relationship Id="rId2" Target="../media/image1.png"/></Relationships>`,
+    'ppt/media/image1.png': samplePng(),
+  })
+  const result = await extractImages(buffer, 'deck.pptx')
+  assert.equal(result.images.length, 1)
+  assert.equal(result.images[0]!.slide, 2)
+  assert.match(result.images[0]!.label, /第 2 页/)
+})
+
+test('plain documents have no images', async () => {
+  const result = await extractImages(Buffer.from('# hi'), 'note.md')
+  assert.deepEqual(result.images, [])
+})
 
 test('pdf text extraction', async () => {
   const result = await extractBuffer(await pdf('Atlas PDF extraction works'), 'report.pdf')

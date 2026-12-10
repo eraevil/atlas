@@ -17,6 +17,7 @@ import {
 } from '../util/fsx.js'
 import { notFound } from '../util/http.js'
 import { consumeStaged } from '../store/uploads.js'
+import { deleteRawAssets } from './assets.js'
 import {
   emptyMeta,
   extractLinks,
@@ -466,6 +467,7 @@ export async function getRawSourceFile(
 }
 
 export async function deleteRawSource(spaceId: string, wikiId: string, id: string): Promise<void> {
+  await deleteRawAssets(spaceId, wikiId, id).catch(() => {})
   try {
     const raw = await readText(rawFile(spaceId, wikiId, id))
     const { data } = splitFrontmatter(raw)

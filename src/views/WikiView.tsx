@@ -14,9 +14,10 @@ import {
 } from 'lucide-react'
 import { api, errorMessage } from '../lib/api'
 import { Markdown } from '../components/Markdown'
+import { ImageGallery } from '../components/ImageGallery'
 import { useToast } from '../components/Toast'
 import { Badge, Button, EmptyState, Field, IconButton, Input, Modal, Segmented, Select, Textarea } from '../components/ui'
-import type { PageSummary, PageType, Space, WikiMeta, WikiPage } from '../lib/types'
+import type { ChatImage, PageSummary, PageType, Space, WikiMeta, WikiPage } from '../lib/types'
 import { cn, formatDate, PAGE_TYPES, TYPE_COLOR, TYPE_LABEL } from '../lib/utils'
 import { useApp } from '../lib/app-context'
 
@@ -50,6 +51,7 @@ export function WikiView({
   const [pages, setPages] = useState<PageSummary[]>([])
   const [page, setPage] = useState<WikiPage | null>(null)
   const [backlinks, setBacklinks] = useState<{ slug: string; title: string }[]>([])
+  const [images, setImages] = useState<ChatImage[]>([])
   const [loading, setLoading] = useState(true)
   const [mode, setMode] = useState<'preview' | 'edit'>('preview')
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -85,11 +87,13 @@ export function WikiView({
           if (!alive) return
           setPage(pageRes.page)
           setBacklinks(pageRes.backlinks)
+          setImages(pageRes.images ?? [])
           setDraft(toDraft(pageRes.page))
           setMode('preview')
         } else {
           setPage(null)
           setDraft(null)
+          setImages([])
         }
       } catch (err) {
         if (alive) toast(errorMessage(err), 'error')
@@ -415,6 +419,14 @@ export function WikiView({
                           </button>
                         ))}
                       </div>
+                    </div>
+                  )}
+                  {images.length > 0 && (
+                    <div className="page-images">
+                      <div className="backlinks-title">
+                        <Link2 size={13} /> 来源图片（{images.length}）
+                      </div>
+                      <ImageGallery images={images} />
                     </div>
                   )}
                   <div className="page-foot-meta">

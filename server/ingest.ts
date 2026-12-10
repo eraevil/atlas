@@ -1,3 +1,4 @@
+import fsp from 'node:fs/promises'
 import type { PageType, Provider, WikiPage } from './types.js'
 import { ApiError } from './util/http.js'
 import { slugify } from './util/fsx.js'
@@ -14,6 +15,9 @@ import {
 } from './wiki/store.js'
 import { emptyMeta, isPageType } from './wiki/frontmatter.js'
 import { invalidateIndex } from './wiki/search.js'
+import { extractImages } from './extract/images.js'
+import { storeRawImages } from './wiki/assets.js'
+import { readStaged } from './store/uploads.js'
 
 export type PlannedPage = {
   action: 'create' | 'update'
@@ -162,6 +166,10 @@ export async function runIngest(opts: IngestOptions): Promise<void> {
     if (signal?.aborted) throw new ApiError(499, '已取消', 'cancelled')
   }
 
+  const notes: string[] = []
+  const staged = opts.uploadToken ? await readStaged(opts.uploadToken) : null
+  const sourceBuffer = staged ? await fsp.readFile(staged.binPath).catch(() => null) : null
+
   emit({ type: 'stage', stage: 'prepare', message: '保存原始资料…' })
   const raw = await addRawSource(spaceId, wikiId, {
     title: opts.title,
@@ -172,9 +180,21 @@ export async function runIngest(opts: IngestOptions): Promise<void> {
   const wiki = await getWiki(spaceId, wikiId)
   const existing = await listPages(spaceId, wikiId)
 
+  if (sourceBuffer && staged) {
+    ensureAlive()
+    emit({ type: 'stage', stage: 'prepare', message: '提取文档中的图片…' })
+    try {
+      const extracted = await extractImages(sourceBuffer, staged.meta.name)
+      const count = await storeRawImages(spaceId, wikiId, raw.id, extracted.images)
+      if (count > 0) notes.push(`已归档 ${count} 张文档图片，回答与页面中会展示`)
+      notes.push(...extracted.warnings.slice(0, 2))
+    } catch (err) {
+      notes.push(`图片提取失败：${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
   ensureAlive()
   const { segments, truncated } = splitSource(opts.content)
-  const notes: string[] = []
   if (segments.length > 1) notes.push(`资料较长，分 ${segments.length} 段进行分析`)
   if (truncated) {
     notes.push(`资料超出 ${Math.round((segments.length * SEGMENT_CHARS) / 1000)}k 字符，靠后的部分未参与分析（原文已完整保存）`)

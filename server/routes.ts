@@ -28,6 +28,7 @@ import type { ChatMessage, Provider, Session, WikiPage } from './types.js'
 import { ApiError, badRequest, clampNumber, openSse, route, str, strList } from './util/http.js'
 import { fetchUrl } from './util/fetchPage.js'
 import { extractBuffer, FORMATS, MAX_UPLOAD_BYTES } from './extract/index.js'
+import { getRawAsset, imagesForCitations, imagesForMountedWikis, imagesForPage } from './wiki/assets.js'
 import { discardStaged, readStaged, stageUpload } from './store/uploads.js'
 import { assertSafeSegment } from './util/fsx.js'
 import { buildContext } from './wiki/context.js'
@@ -192,10 +193,12 @@ export function createRouter(): express.Router {
     const slug = assertSafeSegment(req.params.slug!, 'slug')
     const page = await store.getPageBySlug(spaceId, wikiId, slug)
     const pages = await store.listPages(spaceId, wikiId)
+    const wiki = await store.getWiki(spaceId, wikiId)
     res.json({
       page,
       backlinks: store.backlinksFor(pages, slug).map((p) => ({ slug: p.slug, title: p.meta.title })),
-      wiki: await store.getWiki(spaceId, wikiId),
+      wiki,
+      images: await imagesForPage(spaceId, wikiId, page, wiki.name),
     })
   }))
 
@@ -243,6 +246,22 @@ export function createRouter(): express.Router {
 
   api.get('/spaces/:spaceId/wikis/:wikiId/raw/:rawId', route(async (req, res) => {
     res.json(await store.getRawSource(req.params.spaceId!, req.params.wikiId!, req.params.rawId!))
+  }))
+
+  api.get('/spaces/:spaceId/wikis/:wikiId/raw/:rawId/assets/:file', route(async (req, res) => {
+    const file = await getRawAsset(
+      req.params.spaceId!,
+      req.params.wikiId!,
+      req.params.rawId!,
+      assertSafeSegment(req.params.file!, 'file'),
+    )
+    const download = req.query.download === '1'
+    res.setHeader('Content-Type', file.mime)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Content-Security-Policy', 'sandbox')
+    res.setHeader('Cache-Control', 'private, max-age=86400')
+    res.setHeader('Content-Disposition', `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(file.name)}`)
+    res.sendFile(file.path)
   }))
 
   api.get('/spaces/:spaceId/wikis/:wikiId/raw/:rawId/file', route(async (req, res) => {
@@ -395,9 +414,9 @@ export function createRouter(): express.Router {
     const question = str(body.question, '问题', { max: 20000 })
     const mounts = strList(body.mounts, 'mounted wikis', 20)
     await store.getSpace(spaceId)
+    const wikiMetas = await store.listWikis(spaceId)
     if (mounts.length) {
-      const wikis = await store.listWikis(spaceId)
-      const unknown = mounts.filter((id) => !wikis.some((w) => w.id === id))
+      const unknown = mounts.filter((id) => !wikiMetas.some((w) => w.id === id))
       if (unknown.length) throw badRequest(`挂载的 Wiki 不存在：${unknown.join(', ')}`)
     }
 
@@ -422,6 +441,14 @@ export function createRouter(): express.Router {
     }
 
     const context = await buildContext(spaceId, mounts, question, config.settings.retrieval)
+    let images = await imagesForCitations(spaceId, context.citations)
+    if (!images.length && /图片|图像|截图|图表|示意图|流程图|架构图|照片|插图|这张图|那张图|图中|下图|上图|图示|image|figure|chart|diagram|photo/i.test(question)) {
+      images = await imagesForMountedWikis(
+        spaceId,
+        wikiMetas.filter((wiki) => mounts.includes(wiki.id)),
+        4,
+      )
+    }
     const history: LlmMessage[] = session.messages
       .slice(-10)
       .filter((m) => !m.error)
@@ -436,6 +463,7 @@ export function createRouter(): express.Router {
       sessionId: session.id,
       title: session.title,
       citations: context.citations,
+      images,
       model,
       providerName: provider.name,
       wikiCount: mounts.length,
@@ -478,6 +506,7 @@ export function createRouter(): express.Router {
     session.messages.push(userMessage)
     const assistantMessage: ChatMessage = sessions.newMessage('assistant', failed ? content : content || '（模型没有返回内容）', {
       citations: context.citations,
+      images,
       providerName: provider.name,
       model,
       reasoning: reasoning || undefined,

@@ -30,6 +30,7 @@ Atlas 是 [Andrej Karpathy 的 LLM Wiki 方法论](https://gist.github.com/karpa
 - **挂载决定视角**：同一场景下拆多个 Wiki，提问时自由组合；
 - **模型随时换**：DeepSeek、OpenAI、Ollama、vLLM……只要兼容 `/chat/completions`。
 - **多格式资料**：PDF、Word、PPT、Excel、EPUB、ODT、HTML、Markdown、CSV、JSON、Jupyter 直接上传，原始文件一并归档。
+- **文档图片**：自动抽出文档里的插图，回答和 Wiki 页面里可以直接看到、放大、下载。
 
 一切状态都是 `data/` 下的 Markdown 和 JSON：可以直接 `git`、`rsync`、用 Obsidian 打开。
 
@@ -163,6 +164,22 @@ Atlas 只要求接口兼容 `POST {baseUrl}/chat/completions`。常见配置：
 - **扫描版 PDF 和图片暂不支持 OCR**；旧版 `.doc` / `.ppt` / `.xls` 与 RTF 会给出明确提示；
 - Excel 的日期可能显示为序列号，公式只取缓存值。
 
+### 文档里的图片
+
+摄入 PDF / Word / PPT / Excel / EPUB 时，服务端会把内嵌图片抽出来，按原始资料归档到
+`raw/assets/<rawId>/`，并用受登录保护的路由按需提供：
+
+- **回答里**：只要答案引用的页面来自带图片的资料，图片会以缩略图形式跟在回答下方；
+  如果问题本身在问图（「这张图说明了什么」「flowchart」等），即使没检索到文字片段，也会回退展示挂载 Wiki 的图片；
+- **Wiki 页面里**：每个页面底部有「来源图片」，来源资料带图时自动出现；
+- 点击缩略图可以放大查看、下载原图；
+- 单份资料最多抽取 24 张图、单张 ≤ 6MB，过小（<48px）的图标会跳过。
+
+![文档图片](/docs/screenshots/images.jpg)
+
+> 注意：图片是**展示**，不是**理解**。当前接入的文本模型看不到图片内容，只会根据文字作答；
+> 如果希望模型真正「看懂」图表，需要换成支持视觉输入的模型（可作为下一步扩展）。
+
 ## 部署到 Linux
 
 ### 方式一：Docker Compose（推荐）
@@ -233,6 +250,7 @@ data/
 │   ├── pages/*.md                 Wiki 页面
 │   ├── raw/*.md                   原始资料（抽取文本 + 元数据）
 │   ├── raw/files/*               上传的原始文件（PDF/DOCX/…）
+│   ├── raw/assets/<rawId>/       从文档抽出的图片 + index.json
 │   ├── index.md / log.md
 │   └── wiki.json
 └── sessions/*.json                对话历史
@@ -288,7 +306,7 @@ server/            Express API、检索、摄入、存储、LLM 客户端
   ├── index.ts     启动入口
   ├── routes.ts    REST + SSE
   ├── ingest.ts    两步摄入流水线（长文自动分段）
-  ├── extract/     PDF / Office / EPUB / HTML / Notebook 解析
+  ├── extract/     PDF / Office / EPUB / HTML / Notebook 解析 + 文档图片抽取
   ├── llm/         OpenAI 兼容客户端与提示词
   ├── wiki/        页面存储、BM25、上下文、体检
   └── store/       配置、会话、上传暂存
@@ -303,7 +321,7 @@ docs/              架构说明与截图
 ## 设计取舍与已知限制
 
 - **不引入向量库**：几百页规模下 index + BM25 足够，且行为完全可解释。未来可以按 Wiki 开启 embedding。
-- **不做 OCR**：扫描版 PDF、图片型资料需要先转成文字；暂时也不做图片理解。
+- **不做 OCR / 视觉理解**：扫描版 PDF 仍需要先转成文字；图片会被抽取和展示，但文本模型不会理解图片内容。
 - **旧版 Office 需转换**：`.doc` / `.ppt` / `.xls` 请另存为 OOXML（`.docx` 等）。
 - **单用户密码门禁**：适合个人或小团队自托管，不做多租户权限。
 - **答案回填 Wiki**：目前需要手动「新建页面」粘贴，后续会加一键沉淀。

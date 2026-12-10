@@ -4,6 +4,8 @@
  */
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 
+const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAMgAAAB4CAYAAAC3kr3rAAABWklEQVR4nO3TsRFAQAAAQUUIRCpTpoo0QgPmMvOYDTa/5KZ5WU/g3jQ6AN7MIBAMAsEgEAwCwSAQDALBIBAMAsEgEAwCwSAQDALBIBAMAsEgEAwCwSAQDALBIBAeGeTYNxjCIBAMAsEgEAwCwSAQDALBIBAMAsEgEAwCwSAQDALBIBAMAsEgEAwCwSAQDALBIBAMAsEgEAwCwSAQDALBIBAMAsEgEAwCwSAQDALBIBAMAsEgEAwCwSAQDALBIBAMAsEgEAwCwSAQDALBIBAMAsEgEAwCwSAQDALBIBAMAsEgEAwCwSAQDALBIBAMAsEgEAwCwSAQDALBIBAMAsEgEAwCwSAQDALBIBAMAsEgEAwCwSAQDALBIBAMAsEgEAwCwSAQDALhE4PAXxgEgkEgGASCQSAYBIJBIBgEgkEgGASCQSAYBIJBIBgEgkEgGASCQSAYBIJBIBgEwgWED8uwvJEDJwAAAABJRU5ErkJggg=='
+
 const BASE = process.env.BASE ?? 'http://127.0.0.1:8799'
 const MOCK = process.env.MOCK ?? 'http://127.0.0.1:9911'
 
@@ -156,6 +158,9 @@ const run = async () => {
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica)
   page.drawText('Atlas PDF e2e sample', { x: 60, y: 760, size: 16, font })
   page.drawText('Multi-format ingest keeps the original file downloadable.', { x: 60, y: 730, size: 11, font })
+  const figure = await pdfDoc.embedPng(Buffer.from(PNG_BASE64, 'base64'))
+  page.drawImage(figure, { x: 100, y: 500, width: 200, height: 120 })
+  page.drawText('Figure 1: architecture overview.', { x: 60, y: 470, size: 10, font })
   const pdfBytes = Buffer.from(await pdfDoc.save())
 
   const extractRes = await fetch(`${BASE}/api/extract?name=e2e-sample.pdf`, {
@@ -189,6 +194,24 @@ const run = async () => {
     const download = await fetch(`${BASE}/api/spaces/${space.id}/wikis/${pdfWiki.id}/raw/${attached.id}/file`)
     check('original file downloadable', download.status === 200 && download.headers.get('content-type') === 'application/pdf', `${download.status} ${download.headers.get('content-type')}`)
   }
+
+  const pdfPages = await api(`/spaces/${space.id}/wikis/${pdfWiki.id}/pages`)
+  const pdfPage = await api(`/spaces/${space.id}/wikis/${pdfWiki.id}/pages/${encodeURIComponent(pdfPages.pages[0].slug)}`)
+  check('page exposes document images', (pdfPage.images?.length ?? 0) > 0, `${pdfPage.images?.length ?? 0} images`)
+  if (pdfPage.images?.[0]) {
+    const imageRes = await fetch(`${BASE}${pdfPage.images[0].url}`)
+    check('document image served', imageRes.status === 200 && imageRes.headers.get('content-type') === 'image/png', `${imageRes.status} ${imageRes.headers.get('content-type')}`)
+  }
+
+  const imageChat = await sse('/chat', {
+    spaceId: space.id,
+    question: '这张图说明了什么？',
+    mounts: [pdfWiki.id],
+    providerId: provider.id,
+    model: 'mock-chat',
+  })
+  const imageMeta = imageChat.find((e) => e.event === 'meta')
+  check('chat carries document images', (imageMeta?.data.images?.length ?? 0) > 0, `${imageMeta?.data.images?.length ?? 0} images`)
 
   // ---- long documents are split into segments ---------------------------
   const longWiki = (await api(`/spaces/${space.id}/wikis`, {
