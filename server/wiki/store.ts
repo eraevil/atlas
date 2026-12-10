@@ -16,6 +16,7 @@ import {
   writeJsonAtomic,
 } from '../util/fsx.js'
 import { notFound } from '../util/http.js'
+import { consumeStaged } from '../store/uploads.js'
 import {
   emptyMeta,
   extractLinks,
@@ -329,14 +330,56 @@ function rawFile(spaceId: string, wikiId: string, id: string): string {
 export async function addRawSource(
   spaceId: string,
   wikiId: string,
-  input: { title: string; content: string; url?: string },
+  input: {
+    title: string
+    content: string
+    url?: string
+    format?: string
+    originalName?: string
+    size?: number
+    uploadToken?: string
+  },
 ): Promise<RawSource> {
   await getWiki(spaceId, wikiId)
   const id = `${new Date().toISOString().slice(0, 10)}-${shortId(6)}`
-  const meta = { title: input.title.trim(), url: input.url ?? '', created: new Date().toISOString() }
+  let file: string | undefined
+  let format = input.format
+  let originalName = input.originalName
+  let size = input.size
+
+  if (input.uploadToken) {
+    const filesDir = path.join(rawDir(spaceId, wikiId), 'files')
+    const consumed = await consumeStaged(input.uploadToken, filesDir, id)
+    if (consumed) {
+      file = `files/${consumed.filename}`
+      format = consumed.meta.format
+      originalName = consumed.meta.name
+      size = consumed.meta.size
+    }
+  }
+
+  const meta = {
+    title: input.title.trim(),
+    url: input.url ?? '',
+    created: new Date().toISOString(),
+    ...(format ? { format } : {}),
+    ...(originalName ? { originalName } : {}),
+    ...(size ? { size } : {}),
+    ...(file ? { file } : {}),
+  }
   const content = `---\n${JSON.stringify(meta, null, 2)}\n---\n\n${input.content.trim()}\n`
   await writeFileAtomic(rawFile(spaceId, wikiId, id), content)
-  return { id, title: meta.title, url: meta.url, createdAt: meta.created, chars: input.content.length }
+  return {
+    id,
+    title: meta.title,
+    url: meta.url,
+    createdAt: meta.created,
+    chars: input.content.length,
+    format,
+    originalName,
+    size,
+    file,
+  }
 }
 
 export async function listRawSources(spaceId: string, wikiId: string): Promise<RawSource[]> {
@@ -353,6 +396,10 @@ export async function listRawSources(spaceId: string, wikiId: string): Promise<R
         url: typeof data.url === 'string' && data.url ? data.url : undefined,
         createdAt: typeof data.created === 'string' ? data.created : '',
         chars: body.length,
+        format: typeof data.format === 'string' ? data.format : undefined,
+        originalName: typeof data.originalName === 'string' ? data.originalName : undefined,
+        size: typeof data.size === 'number' ? data.size : undefined,
+        file: typeof data.file === 'string' ? data.file : undefined,
       })
     } catch {
       /* ignore */
@@ -371,7 +418,67 @@ export async function getRawSource(spaceId: string, wikiId: string, id: string):
   }
 }
 
+const MIME: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.xlsm': 'application/vnd.ms-excel.sheet.macroEnabled.12',
+  '.epub': 'application/epub+zip',
+  '.odt': 'application/vnd.oasis.opendocument.text',
+  '.html': 'text/html; charset=utf-8',
+  '.htm': 'text/html; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8',
+  '.json': 'application/json',
+  '.ipynb': 'application/x-ipynb+json',
+}
+
+export async function getRawSourceFile(
+  spaceId: string,
+  wikiId: string,
+  id: string,
+): Promise<{ path: string; name: string; mime: string }> {
+  let raw: string
+  try {
+    raw = await readText(rawFile(spaceId, wikiId, id))
+  } catch {
+    throw notFound('原始资料不存在')
+  }
+  const { data } = splitFrontmatter(raw)
+  const rel = typeof data.file === 'string' ? data.file : ''
+  if (!rel) throw notFound('这份资料没有关联的原始文件')
+  const segments = rel.split('/').filter(Boolean)
+  if (!segments.length) throw notFound('原始文件路径为空')
+  const target = resolveInside(rawDir(spaceId, wikiId), ...segments)
+  try {
+    await fsp.access(target)
+  } catch {
+    throw notFound('原始文件已被删除')
+  }
+  const ext = path.extname(target).toLowerCase()
+  return {
+    path: target,
+    name: typeof data.originalName === 'string' ? data.originalName : `${id}${ext}`,
+    mime: MIME[ext] ?? 'application/octet-stream',
+  }
+}
+
 export async function deleteRawSource(spaceId: string, wikiId: string, id: string): Promise<void> {
+  try {
+    const raw = await readText(rawFile(spaceId, wikiId, id))
+    const { data } = splitFrontmatter(raw)
+    const rel = typeof data.file === 'string' ? data.file : ''
+    if (rel) {
+      const segments = rel.split('/').filter(Boolean)
+      if (segments.length && !segments.includes('..')) {
+        await fsp.rm(resolveInside(rawDir(spaceId, wikiId), ...segments), { force: true })
+      }
+    }
+  } catch {
+    /* the metadata file may be missing; deletion below is best-effort */
+  }
   await fsp.rm(rawFile(spaceId, wikiId, id), { force: true })
 }
 

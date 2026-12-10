@@ -9,6 +9,7 @@ import type {
   ProviderTestResult,
   RawSource,
   SearchHit,
+  ExtractResult,
   Session,
   SessionSummary,
   Settings,
@@ -151,6 +152,29 @@ export const api = {
   renameSession: (id: string, title: string) =>
     request<{ session: SessionSummary }>(`/sessions/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ title }) }),
   deleteSession: (id: string) => request<{ ok: true }>(`/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  extractFile: async (file: File): Promise<ExtractResult> => {
+    const res = await fetch(`/api/extract?name=${encodeURIComponent(file.name)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: file,
+    })
+    const text = await res.text()
+    let data: unknown = null
+    try {
+      data = text ? JSON.parse(text) : null
+    } catch {
+      data = null
+    }
+    if (!res.ok) {
+      const err = (data as { error?: { message?: string; code?: string } } | null)?.error
+      if (res.status === 401) window.dispatchEvent(new CustomEvent('atlas:unauthorized'))
+      throw new ApiError(res.status, err?.message || `解析失败（${res.status}）`, err?.code)
+    }
+    return data as ExtractResult
+  },
+  rawFileUrl: (spaceId: string, wikiId: string, rawId: string) =>
+    `/api/spaces/${encodeURIComponent(spaceId)}/wikis/${encodeURIComponent(wikiId)}/raw/${encodeURIComponent(rawId)}/file`,
 
   demo: () => request<{ space: Space }>('/demo', { method: 'POST' }),
   fetchUrl: (url: string) => request<{ title: string; text: string; url: string }>('/fetch', json({ url })),

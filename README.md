@@ -29,6 +29,7 @@ Atlas 是 [Andrej Karpathy 的 LLM Wiki 方法论](https://gist.github.com/karpa
 - **Schema 规定写作纪律**，每个 Wiki 可以有自己的规范；
 - **挂载决定视角**：同一场景下拆多个 Wiki，提问时自由组合；
 - **模型随时换**：DeepSeek、OpenAI、Ollama、vLLM……只要兼容 `/chat/completions`。
+- **多格式资料**：PDF、Word、PPT、Excel、EPUB、ODT、HTML、Markdown、CSV、JSON、Jupyter 直接上传，原始文件一并归档。
 
 一切状态都是 `data/` 下的 Markdown 和 JSON：可以直接 `git`、`rsync`、用 Obsidian 打开。
 
@@ -114,12 +115,14 @@ Atlas 只要求接口兼容 `POST {baseUrl}/chat/completions`。常见配置：
 
 ### 2. 摄入资料
 
-「摄入」支持粘贴文本、上传 `.md` / `.txt`、抓取网页正文。模型分两步工作：
+「摄入」支持上传文件、粘贴文本、抓取网页正文。文件会先在服务端解析成文本，再走两步摄入：
 
-1. **规划**：读完资料，输出 3~8 个页面 + 需要更新的已有页面（JSON）；
-2. **写作**：逐页生成 Markdown，失败单页会跳过而不是中断全部；
-3. **记账**：重建 `index.md`、追加 `log.md`，原始资料存进 `raw/` 可追溯。
+1. **解析**：PDF / Office / EPUB 等格式抽取正文，原始文件存入 `raw/files/`；
+2. **规划**：模型读完资料，输出 3~8 个页面 + 需要更新的已有页面（JSON）；
+3. **写作**：逐页生成 Markdown，失败单页会跳过而不是中断全部；
+4. **记账**：重建 `index.md`、追加 `log.md`，原始资料存进 `raw/` 可追溯。
 
+长文档会自动按段落切成最多 6 段、每段 24k 字符分别规划，再把页面合并去重，避免只读到开头。
 进度实时显示。建议一次一份资料，摄入后读一遍生成的页面——**人策展，模型维护**。
 
 ### 3. 挂载提问
@@ -135,6 +138,30 @@ Atlas 只要求接口兼容 `POST {baseUrl}/chat/completions`。常见配置：
 
 「体检」会检查断链、孤儿页、重复标题、过短页面、索引漂移、原始资料缺失。
 很多问题来自手写或模型幻觉，定期跑一次比人工翻页可靠。
+
+## 支持的资料格式
+
+| 类型 | 扩展名 | 解析行为 |
+| --- | --- | --- |
+| PDF | `.pdf` | 提取文本层；扫描件会明确提示（不做 OCR） |
+| Word | `.docx` | 段落、标题、列表、表格；旧版 `.doc` 请先另存 |
+| PowerPoint | `.pptx` | 每页文字 + 演讲备注 |
+| Excel | `.xlsx` / `.xlsm` | 每个工作表转 TSV，最多 2000 行/表、30 个表 |
+| EPUB | `.epub` | 按 spine 顺序抽取章节 |
+| ODT | `.odt` | 标题、段落、表格 |
+| HTML | `.html` / `.htm` / `.xhtml` | 去脚本、导航后抽取正文 |
+| Markdown / 文本 | `.md` `.markdown` `.txt` `.log` `.org` `.rst` `.tex` `.yaml` `.yml` `.xml` | 自动识别 UTF-8 / UTF-16 / GB18030 |
+| CSV / TSV | `.csv` / `.tsv` | 原样作为文本摄入 |
+| JSON | `.json` | 格式化后摄入（JSONL 也可） |
+| Jupyter | `.ipynb` | Markdown 单元 + 代码 + 文本输出 |
+
+限制与行为：
+
+- 单文件 ≤ **32MB**，抽取文本上限约 **40 万字符**，超限会在界面提示；
+- 原始文件保存在 `raw/files/<id>.<ext>`，可在「原始资料」里下载核对；
+- 一次可以选择多个文件排队，仍然逐份摄入，符合「一次一份、保持参与」的用法；
+- **扫描版 PDF 和图片暂不支持 OCR**；旧版 `.doc` / `.ppt` / `.xls` 与 RTF 会给出明确提示；
+- Excel 的日期可能显示为序列号，公式只取缓存值。
 
 ## 部署到 Linux
 
@@ -204,7 +231,8 @@ data/
 ├── config.json                    模型供应商与全局设置（含 Key）
 ├── spaces/<id>/wikis/<id>/
 │   ├── pages/*.md                 Wiki 页面
-│   ├── raw/*.md                   原始资料
+│   ├── raw/*.md                   原始资料（抽取文本 + 元数据）
+│   ├── raw/files/*               上传的原始文件（PDF/DOCX/…）
 │   ├── index.md / log.md
 │   └── wiki.json
 └── sessions/*.json                对话历史
@@ -259,10 +287,11 @@ BASE=http://127.0.0.1:8787 MOCK=http://127.0.0.1:9911 npm run e2e
 server/            Express API、检索、摄入、存储、LLM 客户端
   ├── index.ts     启动入口
   ├── routes.ts    REST + SSE
-  ├── ingest.ts    两步摄入流水线
+  ├── ingest.ts    两步摄入流水线（长文自动分段）
+  ├── extract/     PDF / Office / EPUB / HTML / Notebook 解析
   ├── llm/         OpenAI 兼容客户端与提示词
   ├── wiki/        页面存储、BM25、上下文、体检
-  └── store/       配置、会话
+  └── store/       配置、会话、上传暂存
 src/               React 19 SPA（Vite）
   ├── views/       对话 / Wiki / 摄入 / 体检 / 设置
   └── components/  Markdown、UI 基础组件、Sidebar
@@ -274,10 +303,10 @@ docs/              架构说明与截图
 ## 设计取舍与已知限制
 
 - **不引入向量库**：几百页规模下 index + BM25 足够，且行为完全可解释。未来可以按 Wiki 开启 embedding。
-- **不做 PDF/Office 解析**：先把文档转成 Markdown/文本再摄入，避免引入沉重的解析依赖。
+- **不做 OCR**：扫描版 PDF、图片型资料需要先转成文字；暂时也不做图片理解。
+- **旧版 Office 需转换**：`.doc` / `.ppt` / `.xls` 请另存为 OOXML（`.docx` 等）。
 - **单用户密码门禁**：适合个人或小团队自托管，不做多租户权限。
 - **答案回填 Wiki**：目前需要手动「新建页面」粘贴，后续会加一键沉淀。
-- **不支持图片理解**：纯文本知识库。
 
 ## 致谢
 

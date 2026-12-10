@@ -32,6 +32,13 @@ export async function writeFileAtomic(file: string, content: string): Promise<vo
   await fsp.rename(tmp, file)
 }
 
+export async function writeBufferAtomic(file: string, content: Buffer): Promise<void> {
+  await fsp.mkdir(path.dirname(file), { recursive: true })
+  const tmp = `${file}.${crypto.randomBytes(5).toString('hex')}.tmp`
+  await fsp.writeFile(tmp, content)
+  await fsp.rename(tmp, file)
+}
+
 export async function writeJsonAtomic(file: string, value: unknown): Promise<void> {
   await writeFileAtomic(file, JSON.stringify(value, null, 2) + '\n')
 }

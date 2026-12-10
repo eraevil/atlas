@@ -59,6 +59,7 @@ export function htmlToMarkdown(html: string): string {
 
   body = body
     .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<head[^>]*>[\s\S]*?<\/head>/gi, '')
     .replace(/<(script|style|noscript|svg|iframe|form|button|select|textarea)[^>]*>[\s\S]*?<\/\1>/gi, '')
     .replace(/<(nav|footer|header|aside)[^>]*>[\s\S]*?<\/\1>/gi, '')
 

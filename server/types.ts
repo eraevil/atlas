@@ -122,6 +122,10 @@ export type RawSource = {
   url?: string
   createdAt: string
   chars: number
+  format?: string
+  originalName?: string
+  size?: number
+  file?: string
 }
 
 export type SearchHit = {

@@ -32,12 +32,17 @@ export function ingestPlanUser(args: {
   existing: WikiPage[]
   sourceTitle: string
   sourceText: string
+  part?: { index: number; total: number }
 }): string {
   const existing = args.existing
     .slice(0, 80)
     .map((p) => `- slug: ${p.slug} | 标题: ${p.meta.title} | 摘要: ${p.meta.summary || '（无）'}`)
     .join('\n')
-  return `## Wiki 规范
+  const partNote =
+    args.part && args.part.total > 1
+      ? `## 当前部分\n这是整份资料的第 ${args.part.index}/${args.part.total} 部分。只规划本部分确实出现的主题，不要假设其他部分的内容，也不要与其他部分重复造页。\n`
+      : ''
+  return `${partNote}## Wiki 规范
 ${args.wiki.schema}
 
 ## 已有页面（最多列出 80 个）
@@ -91,7 +96,7 @@ ${links || '（暂无）'}
 
 ${related ? `## 参考资料：已有页面正文\n${related}\n` : ''}
 ## 原始资料：${args.sourceTitle}
-${args.sourceText.slice(0, 24000)}`
+${args.sourceText.slice(0, 48000)}`
 }
 
 export function buildChatSystemPrompt(basePrompt: string, contextBlock: string): string {

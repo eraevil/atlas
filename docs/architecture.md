@@ -34,7 +34,9 @@ data/
 │       ├── index.md                自动生成的目录（Karpathy 方法论里的 index）
 │       ├── log.md                  追加式操作日志
 │       ├── pages/<slug>.md         Wiki 页面（frontmatter + Markdown）
-│       └── raw/<id>.md             原始资料（只读，可追溯）
+│       ├── raw/<id>.md             原始资料（抽取文本 + 来源元数据）
+│       └── raw/files/<id>.<ext>    上传的原始文件（PDF/DOCX/PPTX/…）
+├── tmp/                            上传解析后的暂存（6 小时自动清理）
 └── sessions/<sessionId>.json       对话历史
 ```
 
@@ -52,7 +54,9 @@ Wiki 目录当作 vault 打开；也可以单独 `git init` 获得版本历史�
 | `server/wiki/search.ts` | 分块 + 中英文分词 + BM25 + snippet |
 | `server/wiki/context.ts` | 组装索引与证据片段，产出带编号的引用 |
 | `server/llm/client.ts` | OpenAI 兼容客户端（流式 / 非流式 / 测试连接 / 拉模型） |
-| `server/ingest.ts` | 两步摄入：规划 JSON → 逐页写作 → 重建索引 |
+| `server/ingest.ts` | 两步摄入：分段规划 → 逐页写作 → 重建索引 |
+| `server/extract/*` | PDF / DOCX / PPTX / XLSX / EPUB / ODT / HTML / Notebook 文本抽取 |
+| `server/store/uploads.ts` | 上传暂存、原始文件归档、过期清理 |
 | `server/wiki/lint.ts` | 断链、孤儿页、重复标题、索引漂移等体检 |
 | `server/util/fetchPage.ts` | 网页抓取 + 正文抽取 + SSRF 防护 |
 
@@ -71,17 +75,22 @@ Wiki 目录当作 vault 打开；也可以单独 `git init` 获得版本历史�
 ## 摄入流程
 
 ```text
-原始文本/网页/文件
-   │  保存到 raw/（不可变）
+原始文件（PDF / DOCX / PPTX / XLSX / EPUB / ODT / HTML / TXT…）
+   │  ① 解析：抽取正文；原文件存入 raw/files/（不可变）
    ▼
-① 规划：模型输出 JSON（3~8 个页面 + 更新哪些已有页面）
+② 分段：超过 24k 字符按段落切成最多 6 段
    ▼
-② 写作：逐页生成 Markdown，失败单页不阻断整体
+③ 规划：每段让模型输出 JSON（页面 + 需要更新的旧页面），合并去重
    ▼
-③ 落盘：写 pages/*.md（frontmatter 由服务端生成）
+④ 写作：逐页生成 Markdown，失败单页不阻断整体
    ▼
-④ 记账：重建 index.md、追加 log.md、失效检索缓存
+⑤ 落盘：写 pages/*.md（frontmatter 由服务端生成）
+   ▼
+⑥ 记账：重建 index.md、追加 log.md、失效检索缓存
 ```
+
+上传走 `POST /api/extract`（原始字节，32MB 上限），返回抽取文本与一个暂存 token；
+摄入时带上 token，原文件就会归档到 `raw/files/`。暂存文件 6 小时未使用会自动清理。
 
 进度通过 SSE 实时推给前端（`stage` / `plan` / `page` / `done` / `error`）。
 
@@ -91,3 +100,5 @@ Wiki 目录当作 vault 打开；也可以单独 `git init` 获得版本历史�
 - 可选 `ATLAS_PASSWORD`：HMAC Cookie 登录 + 登录限流。
 - 网页抓取默认拒绝内网/回环地址（`ATLAS_ALLOW_PRIVATE_FETCH=1` 可放开）。
 - 所有路径参数经过 `resolveInside` 校验，禁止穿越 `data/`。
+- 上传限制 32MB；解析结果截断到 40 万字符；原始文件与抽取文本分开存放。
+- 扫描版 PDF 不做 OCR；旧版 Office / RTF / 图片会返回明确的 415 提示。

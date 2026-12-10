@@ -27,6 +27,8 @@ import * as sessions from './store/sessions.js'
 import type { ChatMessage, Provider, Session, WikiPage } from './types.js'
 import { ApiError, badRequest, clampNumber, openSse, route, str, strList } from './util/http.js'
 import { fetchUrl } from './util/fetchPage.js'
+import { extractBuffer, FORMATS, MAX_UPLOAD_BYTES } from './extract/index.js'
+import { discardStaged, readStaged, stageUpload } from './store/uploads.js'
 import { assertSafeSegment } from './util/fsx.js'
 import { buildContext } from './wiki/context.js'
 import { isPageType } from './wiki/frontmatter.js'
@@ -80,6 +82,7 @@ export function createRouter(): express.Router {
       spaces,
       providers,
       settings: config.settings,
+      formats: FORMATS,
     })
   }))
 
@@ -242,6 +245,13 @@ export function createRouter(): express.Router {
     res.json(await store.getRawSource(req.params.spaceId!, req.params.wikiId!, req.params.rawId!))
   }))
 
+  api.get('/spaces/:spaceId/wikis/:wikiId/raw/:rawId/file', route(async (req, res) => {
+    const file = await store.getRawSourceFile(req.params.spaceId!, req.params.wikiId!, req.params.rawId!)
+    res.setHeader('Content-Type', file.mime)
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`)
+    res.sendFile(file.path)
+  }))
+
   api.post('/spaces/:spaceId/wikis/:wikiId/raw', route(async (req, res) => {
     const body = req.body as Record<string, unknown>
     const source = await store.addRawSource(req.params.spaceId!, req.params.wikiId!, {
@@ -317,6 +327,19 @@ export function createRouter(): express.Router {
   }))
 
   // ------------------------------------------------------------ demo / fetch
+
+  api.post(
+    '/extract',
+    express.raw({ type: () => true, limit: MAX_UPLOAD_BYTES }),
+    route(async (req, res) => {
+      const name = str(req.query.name, '文件名', { max: 200 })
+      const buffer = req.body as Buffer
+      if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw badRequest('没有收到文件内容')
+      const result = await extractBuffer(buffer, name)
+      const staged = await stageUpload(buffer, name, result.format)
+      res.json({ ...result, token: staged.token, name: staged.meta.name, size: staged.meta.size })
+    }),
+  )
 
   api.post('/demo', route(async (_req, res) => {
     res.json({ space: await createDemoSpace() })
@@ -492,6 +515,11 @@ export function createRouter(): express.Router {
     if (content.trim().length < 60) throw badRequest('资料太短，至少 60 个字符')
     await store.getWiki(spaceId, wikiId)
 
+    const candidateToken =
+      typeof body.fileToken === 'string' && /^[a-z0-9]{10,32}$/.test(body.fileToken) ? body.fileToken : undefined
+    // A stale token only means the original attachment is gone; the extracted text is still valid.
+    const fileToken = candidateToken && (await readStaged(candidateToken)) ? candidateToken : undefined
+
     const config = await loadConfig()
     const { provider, model } = await resolveModel(config.providers, config.settings, body.providerId, body.model)
 
@@ -507,6 +535,7 @@ export function createRouter(): express.Router {
         title,
         content,
         url: typeof body.url === 'string' ? body.url : undefined,
+        uploadToken: fileToken,
         provider,
         model,
         temperature: body.temperature === undefined ? undefined : clampNumber(body.temperature, 0.4, 0, 2),
@@ -519,6 +548,7 @@ export function createRouter(): express.Router {
       sse.event('error', { type: 'error', message })
     } finally {
       clearInterval(heartbeat)
+      if (fileToken) await discardStaged(fileToken).catch(() => {})
       sse.close()
     }
   }))

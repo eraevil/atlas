@@ -149,6 +149,38 @@ export type RawSource = {
   url?: string
   createdAt: string
   chars: number
+  format?: string
+  originalName?: string
+  size?: number
+  file?: string
+}
+
+export type FormatInfo = {
+  id: string
+  label: string
+  extensions: string[]
+  kind: 'document' | 'spreadsheet' | 'presentation' | 'ebook' | 'text' | 'web'
+}
+
+export type ExtractMeta = {
+  pages?: number
+  slides?: number
+  sheets?: number
+  chapters?: number
+  encoding?: string
+}
+
+export type ExtractResult = {
+  format: string
+  title: string
+  text: string
+  meta: ExtractMeta
+  warnings: string[]
+  truncated: boolean
+  chars: number
+  token: string
+  name: string
+  size: number
 }
 
 export type SearchHit = {
@@ -165,6 +197,7 @@ export type Bootstrap = {
   spaces: Space[]
   providers: Provider[]
   settings: Settings
+  formats: FormatInfo[]
 }
 
 export type ProviderTestResult = { ok: boolean; latencyMs: number; message: string; models?: string[] }
@@ -184,6 +217,6 @@ export type IngestState = {
   stage: string
   plan: { summary: string; pages: PlannedPage[] } | null
   pages: { title: string; status: 'start' | 'done' | 'error'; slug?: string; action?: string; message?: string }[]
-  done?: { summary: string; pages: { slug: string; title: string; action: string }[]; warnings: string[] }
+  done?: { summary: string; pages: { slug: string; title: string; action: string }[]; warnings: string[]; notes?: string[] }
   error?: string
 }

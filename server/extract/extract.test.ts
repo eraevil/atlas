@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import JSZip from 'jszip'
+import { PDFDocument, StandardFonts } from 'pdf-lib'
+import { extractBuffer } from './index.js'
+import { decodeTextBuffer } from '../util/text.js'
+
+async function zip(files: Record<string, string>): Promise<Buffer> {
+  const archive = new JSZip()
+  for (const [name, content] of Object.entries(files)) archive.file(name, content)
+  return archive.generateAsync({ type: 'nodebuffer' })
+}
+
+async function pdf(text: string): Promise<Buffer> {
+  const doc = await PDFDocument.create()
+  const page = doc.addPage([595, 842])
+  const font = await doc.embedFont(StandardFonts.Helvetica)
+  page.drawText(text, { x: 60, y: 760, size: 16, font })
+  return Buffer.from(await doc.save())
+}
+
+const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+</Types>`
+
+test('pdf text extraction', async () => {
+  const result = await extractBuffer(await pdf('Atlas PDF extraction works'), 'report.pdf')
+  assert.equal(result.format, 'pdf')
+  assert.match(result.text, /Atlas PDF extraction works/)
+  assert.equal(result.meta.pages, 1)
+})
+
+test('docx text extraction', async () => {
+  const buffer = await zip({
+    '[Content_Types].xml': CONTENT_TYPES.replace(
+      '</Types>',
+      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    ),
+    '_rels/.rels': `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+    'docProps/core.xml': `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Word 标题</dc:title></cp:coreProperties>`,
+    'word/document.xml': `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>第一段文字</w:t></w:r></w:p><w:p><w:r><w:t>Second paragraph</w:t></w:r></w:p></w:body></w:document>`,
+  })
+  const result = await extractBuffer(buffer, 'notes.docx')
+  assert.equal(result.format, 'docx')
+  assert.equal(result.title, 'Word 标题')
+  assert.match(result.text, /第一段文字/)
+  assert.match(result.text, /Second paragraph/)
+})
+
+test('pptx slides and notes extraction', async () => {
+  const buffer = await zip({
+    'ppt/presentation.xml': '<presentation/>',
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a"><a:p><a:r><a:t>第一页标题</a:t></a:r></a:p><a:p><a:r><a:t>要点一</a:t></a:r></a:p></p:sld>`,
+    'ppt/slides/slide2.xml': `<p:sld xmlns:p="p" xmlns:a="a"><a:p><a:r><a:t>第二页内容</a:t></a:r></a:p></p:sld>`,
+    'ppt/notesSlides/notesSlide1.xml': `<p:notes xmlns:a="a"><a:p><a:r><a:t>讲稿备注</a:t></a:r></a:p></p:notes>`,
+    'docProps/core.xml': `<cp:coreProperties xmlns:cp="c" xmlns:dc="d"><dc:title>演示标题</dc:title></cp:coreProperties>`,
+  })
+  const result = await extractBuffer(buffer, 'deck.pptx')
+  assert.equal(result.format, 'pptx')
+  assert.equal(result.meta.slides, 2)
+  assert.match(result.text, /Slide 1/)
+  assert.match(result.text, /第一页标题/)
+  assert.match(result.text, /讲稿备注/)
+  assert.equal(result.title, '演示标题')
+})
+
+test('xlsx sheets and shared strings extraction', async () => {
+  const buffer = await zip({
+    'xl/workbook.xml': `<workbook><sheets><sheet name="成绩" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': `<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`,
+    'xl/sharedStrings.xml': `<sst><si><t>姓名</t></si><si><t>分数</t></si><si><t>Alice</t></si></sst>`,
+    'xl/worksheets/sheet1.xml': `<worksheet><sheetData>
+      <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>
+      <row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>42</v></c></row>
+    </sheetData></worksheet>`,
+  })
+  const result = await extractBuffer(buffer, 'scores.xlsx')
+  assert.equal(result.format, 'xlsx')
+  assert.equal(result.meta.sheets, 1)
+  assert.match(result.text, /工作表：成绩/)
+  assert.match(result.text, /姓名\t分数/)
+  assert.match(result.text, /Alice\t42/)
+})
+
+test('epub spine order extraction', async () => {
+  const buffer = await zip({
+    mimetype: 'application/epub+zip',
+    'META-INF/container.xml': `<container><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`,
+    'OEBPS/content.opf': `<package><metadata><dc:title>一本书</dc:title></metadata><manifest>
+      <item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+      <item id="c2" href="ch2.xhtml" media-type="application/xhtml+xml"/>
+    </manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>`,
+    'OEBPS/ch1.xhtml': `<html><head><title>第一章</title></head><body><h1>第一章</h1><p>开始的故事。</p></body></html>`,
+    'OEBPS/ch2.xhtml': `<html><body><h1>第二章</h1><p>结束的故事。</p></body></html>`,
+  })
+  const result = await extractBuffer(buffer, 'book.epub')
+  assert.equal(result.format, 'epub')
+  assert.equal(result.title, '一本书')
+  assert.match(result.text, /开始的故事/)
+  assert.match(result.text, /结束的故事/)
+  assert.ok(result.text.indexOf('开始的故事') < result.text.indexOf('结束的故事'))
+})
+
+test('odt paragraphs and headings extraction', async () => {
+  const buffer = await zip({
+    'META-INF/manifest.xml': '<manifest/>',
+    'meta.xml': `<office:document-meta xmlns:office="o" xmlns:dc="d"><dc:title>ODT 标题</dc:title></office:document-meta>`,
+    'content.xml': `<office:document-content xmlns:office="o" xmlns:text="t" xmlns:table="tb"><text:h text:outline-level="1">标题一</text:h><text:p>正文段落。</text:p><table:table><table:table-row><table:table-cell><text:p>A</text:p></table:table-cell><table:table-cell><text:p>B</text:p></table:table-cell></table:table-row></table:table></office:document-content>`,
+  })
+  const result = await extractBuffer(buffer, 'doc.odt')
+  assert.equal(result.format, 'odt')
+  assert.equal(result.title, 'ODT 标题')
+  assert.match(result.text, /# 标题一/)
+  assert.match(result.text, /正文段落/)
+})
+
+test('html / markdown / json / csv / notebook', async () => {
+  const html = await extractBuffer(
+    Buffer.from('<html><head><title>网页标题</title></head><body><h1>Hello</h1><p>正文内容</p></body></html>'),
+    'page.html',
+  )
+  assert.equal(html.format, 'html')
+  assert.equal(html.title, '网页标题')
+  assert.match(html.text, /正文内容/)
+
+  const md = await extractBuffer(Buffer.from('# Markdown 标题\n\n正文'), 'note.md')
+  assert.equal(md.format, 'markdown')
+  assert.equal(md.title, 'Markdown 标题')
+
+  const json = await extractBuffer(Buffer.from('{"a":1}'), 'data.json')
+  assert.equal(json.format, 'json')
+  assert.match(json.text, /"a": 1/)
+
+  const csv = await extractBuffer(Buffer.from('a,b\n1,2\n'), 'table.csv')
+  assert.equal(csv.format, 'csv')
+  assert.match(csv.text, /a,b/)
+
+  const ipynb = await extractBuffer(
+    Buffer.from(JSON.stringify({ cells: [{ cell_type: 'markdown', source: ['# 标题\n', '说明'] }, { cell_type: 'code', source: ['print(1)'], outputs: [{ text: ['1\n'] }] }] })),
+    'notebook.ipynb',
+  )
+  assert.equal(ipynb.format, 'notebook')
+  assert.match(ipynb.text, /打印|print\(1\)/)
+})
+
+test('rejects legacy / image / unknown binary formats with helpful messages', async () => {
+  await assert.rejects(() => extractBuffer(Buffer.from('x'), 'old.doc'), /另存为/)
+  await assert.rejects(() => extractBuffer(Buffer.from('x'), 'scan.png'), /OCR/)
+  await assert.rejects(() => extractBuffer(Buffer.from([0x00, 0x01, 0x02, 0x03]), 'blob.bin'), /无法识别/)
+})
+
+test('decodes gb18030 text without a declared charset', () => {
+  const buf = Buffer.from([0xd6, 0xd0, 0xce, 0xc4]) // 中文 in GBK
+  assert.equal(decodeTextBuffer(buf).text, '中文')
+})

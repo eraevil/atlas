@@ -29,8 +29,35 @@ export type IngestEvent =
   | { type: 'stage'; stage: 'prepare' | 'plan' | 'write' | 'index'; message: string }
   | { type: 'plan'; summary: string; pages: PlannedPage[] }
   | { type: 'page'; status: 'start' | 'done' | 'error'; index: number; total: number; title: string; slug?: string; action?: string; message?: string }
-  | { type: 'done'; summary: string; pages: { slug: string; title: string; action: string }[]; warnings: string[] }
+  | { type: 'done'; summary: string; pages: { slug: string; title: string; action: string }[]; warnings: string[]; notes: string[] }
   | { type: 'error'; message: string }
+
+type PlannedWithSegments = PlannedPage & { segments: number[] }
+
+const SEGMENT_CHARS = 24_000
+const MAX_SEGMENTS = 6
+
+/**
+ * Long PDFs/books are split at paragraph boundaries so every section can be
+ * planned and cited, instead of silently dropping everything after 30k chars.
+ */
+export function splitSource(text: string, size = SEGMENT_CHARS, max = MAX_SEGMENTS): { segments: string[]; truncated: boolean } {
+  const segments: string[] = []
+  let rest = text.trim()
+  while (rest.length > 0 && segments.length < max) {
+    if (rest.length <= size) {
+      segments.push(rest)
+      rest = ''
+      break
+    }
+    let cut = rest.lastIndexOf('\n\n', size)
+    if (cut < size * 0.5) cut = rest.lastIndexOf('\n', size)
+    if (cut < size * 0.5) cut = size
+    segments.push(rest.slice(0, cut).trim())
+    rest = rest.slice(cut).trim()
+  }
+  return { segments: segments.filter(Boolean), truncated: rest.length > 0 }
+}
 
 export type IngestOptions = {
   spaceId: string
@@ -38,6 +65,7 @@ export type IngestOptions = {
   title: string
   content: string
   url?: string
+  uploadToken?: string
   provider: Provider
   model: string
   temperature?: number
@@ -135,26 +163,91 @@ export async function runIngest(opts: IngestOptions): Promise<void> {
   }
 
   emit({ type: 'stage', stage: 'prepare', message: '保存原始资料…' })
-  const raw = await addRawSource(spaceId, wikiId, { title: opts.title, content: opts.content, url: opts.url })
+  const raw = await addRawSource(spaceId, wikiId, {
+    title: opts.title,
+    content: opts.content,
+    url: opts.url,
+    uploadToken: opts.uploadToken,
+  })
   const wiki = await getWiki(spaceId, wikiId)
   const existing = await listPages(spaceId, wikiId)
 
   ensureAlive()
-  emit({ type: 'stage', stage: 'plan', message: '分析资料，规划 Wiki 页面…' })
-  const planText = await completeJson({
-    provider: opts.provider,
-    model: opts.model,
-    temperature: 0.2,
-    maxTokens: Math.min(4096, opts.maxTokens ?? 4096),
-    signal,
-    messages: [
-      { role: 'system', content: INGEST_PLAN_SYSTEM },
-      { role: 'user', content: ingestPlanUser({ wiki, existing, sourceTitle: opts.title, sourceText: opts.content }) },
-    ],
-  })
+  const { segments, truncated } = splitSource(opts.content)
+  const notes: string[] = []
+  if (segments.length > 1) notes.push(`资料较长，分 ${segments.length} 段进行分析`)
+  if (truncated) {
+    notes.push(`资料超出 ${Math.round((segments.length * SEGMENT_CHARS) / 1000)}k 字符，靠后的部分未参与分析（原文已完整保存）`)
+  }
 
-  const { summary, pages } = coercePlan(parseJsonLoose(planText), existing)
-  emit({ type: 'plan', summary, pages })
+  const merged = new Map<string, PlannedWithSegments>()
+  let planSummary = ''
+  let lastPlanError = ''
+
+  for (let segmentIndex = 0; segmentIndex < segments.length; segmentIndex++) {
+    ensureAlive()
+    emit({
+      type: 'stage',
+      stage: 'plan',
+      message: segments.length > 1
+        ? `分析资料 ${segmentIndex + 1}/${segments.length}，规划 Wiki 页面…`
+        : '分析资料，规划 Wiki 页面…',
+    })
+    try {
+      const planText = await completeJson({
+        provider: opts.provider,
+        model: opts.model,
+        temperature: 0.2,
+        maxTokens: Math.min(4096, opts.maxTokens ?? 4096),
+        signal,
+        messages: [
+          { role: 'system', content: INGEST_PLAN_SYSTEM },
+          {
+            role: 'user',
+            content: ingestPlanUser({
+              wiki,
+              existing,
+              sourceTitle: opts.title,
+              sourceText: segments[segmentIndex]!,
+              part: { index: segmentIndex + 1, total: segments.length },
+            }),
+          },
+        ],
+      })
+      const plan = coercePlan(parseJsonLoose(planText), existing)
+      if (!planSummary) planSummary = plan.summary
+      for (const page of plan.pages) {
+        const key = page.action === 'update' ? `slug:${page.slug}` : `title:${page.title.toLowerCase()}`
+        const prev = merged.get(key)
+        if (prev) {
+          prev.outline = [...new Set([...prev.outline, ...page.outline])].slice(0, 10)
+          if (!prev.summary) prev.summary = page.summary
+          if (!prev.segments.includes(segmentIndex)) prev.segments.push(segmentIndex)
+        } else {
+          merged.set(key, { ...page, segments: [segmentIndex] })
+        }
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'cancelled') throw err
+      lastPlanError = err instanceof Error ? err.message : String(err)
+      notes.push(`第 ${segmentIndex + 1}/${segments.length} 段规划失败：${lastPlanError}`)
+    }
+  }
+
+  if (!merged.size) {
+    throw new ApiError(502, `规划失败：${lastPlanError || '模型没有返回可用页面'}`, 'ingest_plan_failed')
+  }
+
+  const pages = [...merged.values()]
+  if (pages.length > 10) {
+    notes.push(`模型规划了 ${pages.length} 个页面，只处理前 10 个`)
+    pages.length = 10
+  }
+  emit({
+    type: 'plan',
+    summary: planSummary,
+    pages: pages.map(({ segments: _segments, ...page }) => page),
+  })
 
   const created: { slug: string; title: string; action: string }[] = []
   const warnings: string[] = []
@@ -166,6 +259,11 @@ export async function runIngest(opts: IngestOptions): Promise<void> {
     emit({ type: 'page', status: 'start', index: i + 1, total: pages.length, title: item.title, action: item.action })
     const target = item.action === 'update' ? working.find((p) => p.slug === item.slug) : undefined
     const related = target ? [{ title: target.meta.title, body: target.body }] : []
+    const pageSource = item.segments
+      .slice(0, 2)
+      .map((index) => segments[index] ?? '')
+      .join('\n\n---\n\n')
+      .slice(0, 48_000)
     try {
       emit({ type: 'stage', stage: 'write', message: `写作 ${i + 1}/${pages.length}：${item.title}` })
       const result = await completeChat({
@@ -184,7 +282,7 @@ export async function runIngest(opts: IngestOptions): Promise<void> {
               existingTitles: working.map((p) => ({ slug: p.slug, title: p.meta.title })),
               relatedBodies: related.filter((r) => r.body.length > 0),
               sourceTitle: opts.title,
-              sourceText: opts.content,
+              sourceText: pageSource,
             }),
           },
         ],
@@ -234,6 +332,7 @@ export async function runIngest(opts: IngestOptions): Promise<void> {
     lines: [
       `原始资料：\`${raw.id}\`（${opts.content.length} 字）`,
       ...created.map((p) => `${p.action === 'update' ? '更新' : '新建'} [[${p.slug}|${p.title}]]`),
+      ...notes,
       ...(warnings.length ? [`失败 ${warnings.length} 项`] : []),
     ],
   })
@@ -242,5 +341,5 @@ export async function runIngest(opts: IngestOptions): Promise<void> {
     throw new ApiError(502, `所有页面都生成失败：${warnings[0] ?? '未知错误'}`, 'ingest_failed')
   }
 
-  emit({ type: 'done', summary, pages: created, warnings })
+  emit({ type: 'done', summary: planSummary, pages: created, warnings, notes })
 }

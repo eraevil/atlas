@@ -52,9 +52,16 @@ if (dist) {
 app.use((err: unknown, req: express.Request, res: express.Response, _next: express.NextFunction) => {
   const apiError = err instanceof ApiError ? err : null
   const status = apiError?.status ?? (err as { status?: number })?.status ?? 500
+  const tooLarge = (err as { type?: string } | null)?.type === 'entity.too.large'
   const message =
     apiError?.message ??
-    (err instanceof SyntaxError ? '请求体不是合法 JSON' : err instanceof Error ? err.message : '服务器内部错误')
+    (tooLarge
+      ? '请求内容过大：文件上限 32MB'
+      : err instanceof SyntaxError
+        ? '请求体不是合法 JSON'
+        : err instanceof Error
+          ? err.message
+          : '服务器内部错误')
   if (status >= 500) console.error('[atlas] error:', err)
   if (res.headersSent) {
     res.end()

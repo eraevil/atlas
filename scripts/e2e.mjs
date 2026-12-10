@@ -2,6 +2,8 @@
  * End-to-end check against a running Atlas + mock LLM.
  *   BASE=http://127.0.0.1:8799 MOCK=http://127.0.0.1:9911 node scripts/e2e.mjs
  */
+import { PDFDocument, StandardFonts } from 'pdf-lib'
+
 const BASE = process.env.BASE ?? 'http://127.0.0.1:8799'
 const MOCK = process.env.MOCK ?? 'http://127.0.0.1:9911'
 
@@ -147,6 +149,63 @@ const run = async () => {
 
   const search = await api(`/search?spaceId=${space.id}&wikiIds=${encodeURIComponent(wiki.id)}&q=${encodeURIComponent('维护成本')}`)
   check('bm25 search', search.hits.length > 0, `${search.hits.length} hits`)
+
+  // ---- multi-format upload + original attachment -------------------------
+  const pdfDoc = await PDFDocument.create()
+  const page = pdfDoc.addPage([595, 842])
+  const font = await pdfDoc.embedFont(StandardFonts.Helvetica)
+  page.drawText('Atlas PDF e2e sample', { x: 60, y: 760, size: 16, font })
+  page.drawText('Multi-format ingest keeps the original file downloadable.', { x: 60, y: 730, size: 11, font })
+  const pdfBytes = Buffer.from(await pdfDoc.save())
+
+  const extractRes = await fetch(`${BASE}/api/extract?name=e2e-sample.pdf`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream' },
+    body: pdfBytes,
+  })
+  const extracted = await extractRes.json()
+  check('pdf extract', extractRes.ok && extracted.format === 'pdf' && extracted.text.includes('Atlas PDF'), `${extracted.chars} chars / ${extracted.meta?.pages} pages`)
+
+  const pdfWiki = (await api(`/spaces/${space.id}/wikis`, {
+    method: 'POST',
+    body: JSON.stringify({ name: 'PDF 测试' }),
+  })).wiki
+  const pdfIngest = await sse('/ingest', {
+    spaceId: space.id,
+    wikiId: pdfWiki.id,
+    title: 'PDF 测试资料',
+    text: extracted.text,
+    fileToken: extracted.token,
+    providerId: provider.id,
+    model: 'mock-chat',
+  })
+  const pdfDone = pdfIngest.find((e) => e.event === 'done')
+  check('ingest pdf with attachment', Boolean(pdfDone), pdfDone ? `${pdfDone.data.pages.length} pages` : 'failed')
+
+  const pdfRaw = await api(`/spaces/${space.id}/wikis/${pdfWiki.id}/raw`)
+  const attached = pdfRaw.sources.find((s) => s.format === 'pdf')
+  check('raw source records format + file', Boolean(attached?.file), attached?.file)
+  if (attached) {
+    const download = await fetch(`${BASE}/api/spaces/${space.id}/wikis/${pdfWiki.id}/raw/${attached.id}/file`)
+    check('original file downloadable', download.status === 200 && download.headers.get('content-type') === 'application/pdf', `${download.status} ${download.headers.get('content-type')}`)
+  }
+
+  // ---- long documents are split into segments ---------------------------
+  const longWiki = (await api(`/spaces/${space.id}/wikis`, {
+    method: 'POST',
+    body: JSON.stringify({ name: '长文' }),
+  })).wiki
+  const longText = Array.from({ length: 50 }, (_, i) => `## 第 ${i + 1} 节\n\n` + `LLM Wiki 强调把资料编译成持续维护的页面。第 ${i + 1} 节内容。`.repeat(22)).join('\n\n')
+  const long = await sse('/ingest', {
+    spaceId: space.id,
+    wikiId: longWiki.id,
+    title: '长文档',
+    text: longText,
+    providerId: provider.id,
+    model: 'mock-chat',
+  })
+  const longDone = long.find((e) => e.event === 'done')
+  check('long document segmented', Boolean(longDone) && longDone.data.notes.some((n) => n.includes('段')), `${longText.length} chars / ${longDone?.data.notes?.join('; ') ?? 'no notes'}`)
 
   console.log('\nDone.\n')
 }
