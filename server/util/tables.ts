@@ -6,6 +6,7 @@
  * cells keep their positions when the document is turned into Markdown.
  */
 
+import { ExtractError, MAX_EXTRACT_CHARS } from '../extract/types.js'
 import { decodeXmlEntities } from './text.js'
 
 export type TableCell = {
@@ -28,82 +29,43 @@ function oneLine(text: string): string {
     .replace(/\r\n?/g, '\n')
     .replace(/\s*\n\s*/g, ' <br> ')
     .replace(/[ \t]+/g, ' ')
+    .replace(/\\+(?=\|)/g, (slashes) => slashes + slashes)
     .replace(/\|/g, '\\|')
     .trim()
 }
 
-function nonEmpty(value: string): boolean {
-  return value.replace(/<br\s*\/?>/gi, '').trim().length > 0
-}
-
-/**
- * Expand row/column spans into a rectangular grid. Covered positions stay
- * empty so the value in the origin cell keeps its row/column address.
- */
-export function gridFromCells(rows: TableCell[][]): string[][] {
-  let width = 0
-  for (const row of rows) {
-    width = Math.max(width, row.reduce((total, cell) => total + span(String(cell.colspan ?? 1)), 0))
-  }
-  if (width === 0) return []
-
-  const height = rows.length
-  const grid: string[][] = Array.from({ length: height }, () => Array.from({ length: width }, () => ''))
-  const covered: boolean[][] = Array.from({ length: height }, () => Array.from({ length: width }, () => false))
-
-  for (let r = 0; r < height; r++) {
-    let column = 0
-    for (const cell of rows[r] ?? []) {
-      while (column < width && covered[r]![column]) column++
-      if (column >= width) break
-      grid[r]![column] = oneLine(cell.text)
-      const colspan = span(String(cell.colspan ?? 1))
-      const rowspan = span(String(cell.rowspan ?? 1))
-      for (let dr = 0; dr < rowspan && r + dr < height; dr++) {
-        for (let dc = 0; dc < colspan && column + dc < width; dc++) covered[r + dr]![column + dc] = true
-      }
-      column += colspan
-    }
-  }
-
-  // Trim trailing columns that are empty in every row: they only add noise.
-  let trimmedWidth = width
-  while (trimmedWidth > 1 && grid.every((row) => !nonEmpty(row[trimmedWidth - 1] ?? ''))) trimmedWidth--
-  return grid.map((row) => row.slice(0, trimmedWidth))
-}
-
-export function renderMarkdownTable(grid: string[][]): string {
-  if (!grid.length) return ''
-  const width = grid[0]!.length
-  if (!width) return ''
-  const line = (cells: string[]) => `| ${cells.join(' | ')} |`
-  const header = grid[0]!
-  const body = grid.slice(1).filter((row) => row.some((cell) => nonEmpty(cell)) || row.length < width)
-  return [line(header), line(header.map(() => '---')), ...body.map(line)].join('\n')
-}
-
-/** Convert a table's cell matrix into a Markdown table, dropping empty rows. */
+/** Place each cell after any positions occupied by a preceding row span. */
 export function tableToMarkdown(rows: TableCell[][]): string {
-  const filled = rows.filter((row) => row.length && row.some((cell) => nonEmpty(cell.text)))
-  if (!filled.length) return ''
+  if (!rows.some((row) => row.length)) return ''
 
-  // A lone first row that spans the whole table is usually a caption such as
-  // "表 1 …" placed inside the table. Keep it as a label and let the next row
-  // carry the column headers.
-  if (filled.length > 2) {
-    const first = filled[0]!
-    const second = filled[1]!
-    const firstFilled = first.filter((cell) => nonEmpty(cell.text))
-    const secondFilled = second.filter((cell) => nonEmpty(cell.text))
-    if (firstFilled.length === 1 && secondFilled.length > 1) {
-      const caption = oneLine(firstFilled[0]!.text)
-      const grid = gridFromCells(filled.slice(1))
-      const table = renderMarkdownTable(grid)
-      return caption && table ? `**${caption}**\n\n${table}` : table
+  const grid: string[][] = rows.map(() => [])
+  const occupiedUntil: number[] = []
+  const merges: string[] = []
+  let width = 0
+  for (const [index, row] of rows.entries()) {
+    let column = 0
+    for (const cell of row) {
+      while ((occupiedUntil[column] ?? 0) > index) column++
+      const columns = span(String(cell.colspan ?? 1))
+      const height = Math.min(span(String(cell.rowspan ?? 1)), rows.length - index)
+      grid[index]![column] = oneLine(cell.text)
+      if (columns > 1 || height > 1) {
+        merges.push(`(${index + 1}, ${column + 1})–(${index + height}, ${column + columns})`)
+      }
+      for (let offset = 0; offset < columns; offset++) occupiedUntil[column + offset] = index + height
+      column += columns
+      width = Math.max(width, column)
     }
   }
-
-  return renderMarkdownTable(gridFromCells(filled))
+  if (rows.length * width * 2 > MAX_EXTRACT_CHARS) {
+    throw new ExtractError(413, '表格网格过大，请拆分成多个表格后上传', 'table_too_large')
+  }
+  const line = (cells: string[]) => `|${cells.map((cell) => cell ? ` ${cell} |` : ' |').join('')}`
+  const lines = grid.map((row) => line(Array.from({ length: width }, (_, column) => row[column] ?? '')))
+  lines.splice(1, 0, line(Array<string>(width).fill('---')))
+  // GFM has no rowspan/colspan syntax. Keep the original merge ranges with the grid.
+  if (merges.length) lines.push('', `合并单元格范围（行, 列，表头为第 1 行）：${merges.join('；')}`)
+  return lines.join('\n')
 }
 
 /** Strip tags from an HTML/XML fragment and decode its entities. */
@@ -159,9 +121,11 @@ export function htmlTableToCells(tableHtml: string): TableCell[][] {
     if (tag === 'tr') {
       if (closing) {
         closeCell()
-        if (row?.length) rows.push(row)
+        if (row) rows.push(row)
         row = null
-      } else if (!row) {
+      } else {
+        closeCell()
+        if (row) rows.push(row)
         row = []
       }
     } else if (tag === 'td' || tag === 'th') {
@@ -184,7 +148,7 @@ export function htmlTableToCells(tableHtml: string): TableCell[][] {
     }
   }
   closeCell()
-  if (row?.length) rows.push(row)
+  if (row) rows.push(row)
   return rows
 }
 
@@ -256,4 +220,29 @@ export function extractHtmlTables(html: string): { html: string; tables: string[
 export function restoreTables(text: string, tables: string[]): string {
   if (!tables.length) return text
   return text.replace(/@@ATLAS-TABLE-(\d+)@@/g, (_match, index: string) => tables[Number(index)] ?? '')
+}
+
+
+const MARKDOWN_TABLE = /^([ \t]*\|[^\n]*\n[ \t]*\|(?:[ \t]*:?-+:?[ \t]*\|)+[ \t]*)(\n(?:[ \t]*\|[^\n]*\n)*[ \t]*\|[^\n]*)?/gm
+
+/** Split large tables on row boundaries and replicate their column headers. */
+export function splitMarkdownTables(text: string, limit: number): string {
+  return text.replace(MARKDOWN_TABLE, (table: string, header: string, body?: string) => {
+    if (!body || table.length <= limit) return table
+    const parts: string[] = []
+    let part = header
+    for (const row of body.slice(1).split('\n')) {
+      if (part !== header && part.length + row.length + 1 > limit) {
+        parts.push(part)
+        part = header
+      }
+      part += `\n${row}`
+    }
+    parts.push(part)
+    return parts.join('\n\n')
+  })
+}
+
+export function isMarkdownTable(text: string): boolean {
+  return /^\s*\|[^\n]*\n[ \t]*\|(?:[ \t]*:?-+:?[ \t]*\|)+/.test(text)
 }

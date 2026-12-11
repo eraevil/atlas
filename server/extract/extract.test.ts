@@ -310,7 +310,8 @@ test('odt tables keep header, row spans and covered cells', async () => {
   assert.equal(result.title, 'ODT 标题')
   assert.match(result.text, /# 标题一/)
   assert.match(result.text, /正文段落/)
-  assert.match(result.text, /\*\*设备清单\*\*/)
+  assert.match(result.text, /^\| 设备清单 \| \| \|$/m)
+  assert.match(result.text, /\(1, 1\)–\(1, 3\)/)
   assert.match(result.text, /^\| 设备类型 \| 本地 \| 天元 \|$/m)
   assert.match(result.text, /^\| 雷达 \| 11 \| 9 \|$/m)
   assert.match(result.text, /^\| \| 5 \| 1 \|$/m)
@@ -355,7 +356,7 @@ test('html / markdown / json / csv / notebook', async () => {
 
   const csv = await extractBuffer(Buffer.from('a,b\n1,2\n'), 'table.csv')
   assert.equal(csv.format, 'csv')
-  assert.match(csv.text, /a,b/)
+  assert.match(csv.text, /^\| a \| b \|$/m)
 
   const ipynb = await extractBuffer(
     Buffer.from(JSON.stringify({ cells: [{ cell_type: 'markdown', source: ['# 标题\n', '说明'] }, { cell_type: 'code', source: ['print(1)'], outputs: [{ text: ['1\n'] }] }] })),
@@ -374,4 +375,19 @@ test('rejects legacy / image / unknown binary formats with helpful messages', as
 test('decodes gb18030 text without a declared charset', () => {
   const buf = Buffer.from([0xd6, 0xd0, 0xce, 0xc4]) // 中文 in GBK
   assert.equal(decodeTextBuffer(buf).text, '中文')
+})
+
+
+test('delimited files preserve quoted fields, empty columns, and zero', async () => {
+  const csv = await extractBuffer(Buffer.from('设备,状态,备注,预留\r\n"A,B",,"含\r\n换行 ""引号""",0\r\n'), 'table.csv')
+  assert.match(csv.text, /^\| A,B \| \| 含 <br> 换行 "引号" \| 0 \|$/m)
+  const tsv = await extractBuffer(Buffer.from('设备\t状态\t天元\t预留\n风廓线雷达\t\t1\t\n'), 'table.tsv')
+  assert.match(tsv.text, /^\| 风廓线雷达 \| \| 1 \| \|$/m)
+})
+
+test('table placement retains empty rows and columns and skips occupied positions', async () => {
+  const html = '<table><tr><td rowspan="3">组别</td></tr><tr></tr><tr><td>0</td><td></td></tr></table>'
+  const result = await extractBuffer(Buffer.from(html), 'table.html')
+  assert.match(result.text, /^\| 组别 \| \| \|\n\| --- \| --- \| --- \|\n\| \| \| \|\n\| \| 0 \| \|$/m)
+  assert.match(result.text, /\(1, 1\)–\(3, 1\)/)
 })

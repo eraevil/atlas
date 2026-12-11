@@ -20,7 +20,7 @@ function pptxTable(block: string): string {
     for (const cellXml of rowXml.match(/<a:tc\b[^>]*>[\s\S]*?<\/a:tc>/g) ?? []) {
       const tag = cellXml.slice(0, cellXml.indexOf('>') + 1)
       // Continuation cells of a merged area carry no value of their own.
-      if (attr(tag, 'hMerge') === '1' || attr(tag, 'vMerge') === '1') continue
+      if (/^(?:1|true)$/.test(attr(tag, 'hMerge')) || /^(?:1|true)$/.test(attr(tag, 'vMerge'))) continue
       const paragraphs = (cellXml.match(/<a:p\b[^>]*>[\s\S]*?<\/a:p>/g) ?? [])
         .map((paragraph) => collectTextRuns(paragraph, 'a:t').replace(/\s+/g, ' ').trim())
         .filter(Boolean)
@@ -30,7 +30,7 @@ function pptxTable(block: string): string {
         rowspan: positive(attr(tag, 'rowSpan')),
       })
     }
-    if (cells.length) rows.push(cells)
+    rows.push(cells)
   }
   return tableToMarkdown(rows)
 }
@@ -80,7 +80,7 @@ export async function extractPptx(buffer: Buffer): Promise<ExtractResult> {
       note = restoreTables(notesText, lifted.tables)
     }
     if (!lines.length && !note) continue
-    const parts = [`## Slide ${index + 1}`, '', ...(lines.length ? [restoreTables(lines.join('\n'), tables)] : [])]
+    const parts = [`## Slide ${index + 1}`, '', ...(lines.length ? [restoreTables(lines.join('\n'), tables.map((table) => `\n${table}\n`))] : [])]
     if (note) parts.push('', `> 备注：${note}`)
     blocks.push(parts.join('\n'))
   }

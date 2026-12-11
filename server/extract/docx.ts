@@ -10,7 +10,9 @@ export async function extractDocx(buffer: Buffer): Promise<ExtractResult> {
   let html = ''
   const warnings: string[] = []
   try {
-    const result = await mammoth.convertToHtml({ buffer })
+    const result = await mammoth.convertToHtml({ buffer }, {
+      styleMap: ["p.Title => h1:fresh", "p.Caption => p:fresh"],
+    })
     html = result.value
     for (const message of result.messages.filter((m) => m.type === 'warning').slice(0, 5)) {
       warnings.push(message.message)

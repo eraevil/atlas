@@ -1,10 +1,22 @@
 import { memo, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import type { Root } from 'mdast'
+import { visit } from 'unist-util-visit'
 import rehypeHighlight from 'rehype-highlight'
 import { remarkAtlas } from '../lib/remarkAtlas'
 import type { Citation } from '../lib/types'
 import { cn } from '../lib/utils'
+
+function remarkTableBreaks() {
+  return (tree: Root) => {
+    visit(tree, 'tableCell', (cell) => {
+      cell.children = cell.children.map((child) => (
+        child.type === 'html' && /^<br\s*\/?>$/i.test(child.value) ? { type: 'break' } : child
+      ))
+    })
+  }
+}
 
 type Props = {
   content: string
@@ -29,6 +41,7 @@ export const Markdown = memo(function Markdown({
       <ReactMarkdown
         remarkPlugins={[
           remarkGfm,
+          remarkTableBreaks,
           [remarkAtlas, { citationIndexes: [...byIndex.keys()], resolveWikiLink }],
         ]}
         rehypePlugins={[[rehypeHighlight, { ignoreMissing: true, detect: false }]]}

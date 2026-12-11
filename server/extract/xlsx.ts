@@ -4,6 +4,8 @@ import { decodeXmlEntities, normalizeText } from '../util/text.js'
 import { attr, collectTextRuns, coreTitle, openZip, readZipText } from './zip.js'
 import { ExtractError, type ExtractResult } from './types.js'
 
+export const XLSX_MERGE_PREFIX = '合并单元格范围（Excel）：'
+
 const MAX_ROWS = 2000
 const MAX_COLS = 60
 const MAX_SHEETS = 30
@@ -101,9 +103,20 @@ export async function extractXlsx(buffer: Buffer): Promise<ExtractResult> {
     const xml = await readZipText(zip, sheet.path)
     if (!xml) continue
     const rows = xml.match(/<row\b[^>]*\/>|<row\b[^>]*>[\s\S]*?<\/row>/gi) ?? []
-    const lines: string[] = []
+    const merges = (xml.match(/<mergeCell\b[^>]*>/gi) ?? []).map((tag) => attr(tag, 'ref'))
+      .filter((ref) => /^[A-Z]+[1-9]\d*:[A-Z]+[1-9]\d*$/i.test(ref))
+    const lines: string[] = merges.length ? [`${XLSX_MERGE_PREFIX}${merges.join(', ')}`] : []
     let lineChars = 0
+    let rowNumber = 0
     for (const row of rows.slice(0, MAX_ROWS)) {
+      if (merges.length) {
+        const position = Number(attr(row.slice(0, row.indexOf('>') + 1), 'r')) || rowNumber + 1
+        if (position > MAX_ROWS) {
+          truncatedRows = true
+          break
+        }
+        while (++rowNumber < position) lines.push('')
+      }
       const cells = row.match(/<c\b[^>]*\/>|<c\b[^>]*>[\s\S]*?<\/c>/gi) ?? []
       const values: string[] = []
       let nextColumn = 0
@@ -115,7 +128,7 @@ export async function extractXlsx(buffer: Buffer): Promise<ExtractResult> {
         values[column] = normalizeText(cellValue(cell, shared, formatNumber)).replace(/\s+/g, ' ')
       }
       while (values.length && !values[values.length - 1]) values.pop()
-      if (!values.some((value) => value && value.length)) continue
+      if (!merges.length && !values.some((value) => value && value.length)) continue
       const line = values.join('\t')
       lines.push(line)
       lineChars += line.length + 1

@@ -1,7 +1,7 @@
 import fsp from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import type { Citation } from '../types.js'
-import { extractXlsx } from '../extract/xlsx.js'
+import { extractXlsx, XLSX_MERGE_PREFIX } from '../extract/xlsx.js'
 import { getRawSourceFile, listRawSources } from './store.js'
 import { tokenize } from './search.js'
 
@@ -15,6 +15,7 @@ export type SpreadsheetStatistics = {
 export function spreadsheetStatistics(text: string): SpreadsheetStatistics[] {
   return text.split(/^## 工作表：/m).slice(1).flatMap((block) => {
     const [sheet, ...lines] = block.split('\n')
+    if (lines.some((line) => line.startsWith(XLSX_MERGE_PREFIX))) return []
     const rows = lines.filter((line) => line.trim()).map((line) => line.split('\t'))
     const header = rows.shift()
     if (!header?.length || !rows.length) return []

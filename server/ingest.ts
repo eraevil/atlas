@@ -16,7 +16,9 @@ import {
 import { emptyMeta, isPageType } from './wiki/frontmatter.js'
 import { invalidateIndex } from './wiki/search.js'
 import { extractImages } from './extract/images.js'
+import { XLSX_MERGE_PREFIX } from './extract/xlsx.js'
 import { storeRawImages } from './wiki/assets.js'
+import { isMarkdownTable, splitMarkdownTables, tableToMarkdown } from './util/tables.js'
 import { readStaged } from './store/uploads.js'
 
 export type PlannedPage = {
@@ -47,7 +49,7 @@ const MAX_SEGMENTS = 6
  */
 export function splitSource(text: string, size = SEGMENT_CHARS, max = MAX_SEGMENTS): { segments: string[]; truncated: boolean } {
   const segments: string[] = []
-  let rest = text.trim()
+  let rest = splitMarkdownTables(text, size).trim()
   while (rest.length > 0 && segments.length < max) {
     if (rest.length <= size) {
       segments.push(rest)
@@ -55,8 +57,14 @@ export function splitSource(text: string, size = SEGMENT_CHARS, max = MAX_SEGMEN
       break
     }
     let cut = rest.lastIndexOf('\n\n', size)
-    if (cut < size * 0.5) cut = rest.lastIndexOf('\n', size)
-    if (cut < size * 0.5) cut = size
+    const nextBlock = rest.indexOf('\n\n', size)
+    const block = rest.slice(cut < 0 ? 0 : cut + 2, nextBlock < 0 ? undefined : nextBlock)
+    if (isMarkdownTable(block)) {
+      if (cut < 0) cut = nextBlock < 0 ? rest.length : nextBlock
+    } else {
+      if (cut < size * 0.5) cut = rest.lastIndexOf('\n', size)
+      if (cut < size * 0.5) cut = size
+    }
     segments.push(rest.slice(0, cut).trim())
     rest = rest.slice(cut).trim()
   }
@@ -260,7 +268,13 @@ export async function runIngest(opts: IngestOptions): Promise<void> {
   }
 
   ensureAlive()
-  const { segments, truncated } = splitSource(opts.content)
+  const sourceText = opts.content.replace(/^(## 工作表：[^\n]+)\n\n([\s\S]*?)(?=^## 工作表：|$(?![\s\S]))/gm, (_match, heading: string, data: string) => {
+    const lines = data.replace(/\n+$/, '').split('\n')
+    const mergeNote = lines[0]?.startsWith(XLSX_MERGE_PREFIX) ? `${lines.shift()}\n\n` : ''
+    const table = tableToMarkdown(lines.map((line) => line.split('\t').map((text) => ({ text }))))
+    return `${heading}\n\n${mergeNote}${table}\n\n`
+  })
+  const { segments, truncated } = splitSource(sourceText)
   if (segments.length > 1) notes.push(`资料较长，分 ${segments.length} 段进行分析`)
   if (truncated) {
     notes.push(`资料超出 ${Math.round((segments.length * SEGMENT_CHARS) / 1000)}k 字符，靠后的部分未参与分析（原文已完整保存）`)

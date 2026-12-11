@@ -1,12 +1,11 @@
 import path from 'node:path'
-import { normalizeText } from '../util/text.js'
 import { extractDocx } from './docx.js'
 import { extractEpub } from './epub.js'
 import { extractHtml } from './html.js'
 import { extractNotebook } from './notebook.js'
 import { extractOdt } from './odt.js'
 import { extractPdf } from './pdf.js'
-import { extractPlainText } from './plain.js'
+import { extractDelimitedText, extractPlainText } from './plain.js'
 import { extractPptx } from './pptx.js'
 import { extractXlsx } from './xlsx.js'
 import { openZip } from './zip.js'
@@ -66,12 +65,14 @@ function sniffFormat(buffer: Buffer): 'pdf' | 'zip' | 'html' | 'text' | null {
 }
 
 function enforceLimit(result: ExtractResult): ExtractResult {
-  // Excel rows are TSV. Adjacent tabs represent empty cells.
-  const text = result.format === 'xlsx' ? result.text : normalizeText(result.text)
+  const text = result.text
   const warnings = [...result.warnings]
   let truncated = result.truncated
   let output = text
   if (output.length > MAX_EXTRACT_CHARS) {
+    if (result.format === 'csv') {
+      throw new ExtractError(413, '表格内容过长，请按完整记录拆分后上传', 'table_too_large')
+    }
     const cut = output.lastIndexOf('\n\n', MAX_EXTRACT_CHARS)
     output = output.slice(0, cut > MAX_EXTRACT_CHARS * 0.75 ? cut : MAX_EXTRACT_CHARS)
     truncated = true
@@ -149,7 +150,7 @@ export async function extractBuffer(buffer: Buffer, filename: string): Promise<E
       result = extractPlainText(buffer, 'markdown')
       break
     case 'csv':
-      result = extractPlainText(buffer, 'csv')
+      result = extractDelimitedText(buffer, ext === '.tsv' ? '\t' : ',')
       break
     case 'json':
       result = extractPlainText(buffer, 'json')

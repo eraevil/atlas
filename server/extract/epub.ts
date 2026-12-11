@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { htmlToMarkdown } from '../util/fetchPage.js'
-import { decodeXmlEntities, normalizeText } from '../util/text.js'
+import { normalizeText } from '../util/text.js'
 import { attr, openZip, readZipText, xmlInnerText } from './zip.js'
 import { ExtractError, type ExtractResult } from './types.js'
 
@@ -54,7 +54,7 @@ export async function extractEpub(buffer: Buffer): Promise<ExtractResult> {
       .replace(/<head[\s\S]*?<\/head>/i, '')
       .replace(/<body[^>]*>/i, '')
       .replace(/<\/body>/i, '')
-    const text = normalizeText(htmlToMarkdown(decodeXmlEntities(body)))
+    const text = normalizeText(htmlToMarkdown(body))
     if (text.length < 5) continue
     blocks.push(text)
     total += text.length

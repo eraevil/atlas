@@ -26,6 +26,16 @@ test('a single huge paragraph is hard-sliced', () => {
 })
 
 
+test('long Markdown tables keep complete rows with their column labels', () => {
+  const header = '| 设备 | 数量 |\n| --- | --- |'
+  const rows = Array.from({ length: 15 }, (_, index) => `| 雷达 ${index} | ${index} |`)
+  const { segments, truncated } = splitSource(`前言\n\n${[header, ...rows].join('\n')}`, 80, 20)
+  assert.equal(truncated, false)
+  assert.ok(segments.length > 2)
+  assert.ok(segments.filter((segment) => segment.includes('雷达')).every((segment) => segment.includes(header)))
+  assert.deepEqual(segments.flatMap((segment) => segment.split('\n').filter((line) => line.startsWith('| 雷达'))), rows)
+})
+
 test('salvages every complete page from a truncated plan', () => {
   const truncated = `{"summary":"站点台账","pages":[{"title":"观测网总览","type":"overview","summary":"总览","tags":[],"outline":[]},{"title":"天气雷达","type":"concept","summary":"雷达","summ`
   const plan = parsePlanLoose(truncated) as { summary: string; pages: { title: string }[] }

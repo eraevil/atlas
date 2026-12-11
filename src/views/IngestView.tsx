@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { api, errorMessage, streamSse } from '../lib/api'
 import { useApp } from '../lib/app-context'
+import { Markdown } from '../components/Markdown'
 import { useToast } from '../components/Toast'
 import { Badge, Button, Field, IconButton, Input, Modal, Segmented, Select, Textarea } from '../components/ui'
 import type { ExtractMeta, IngestState, RawSource, Space } from '../lib/types'
@@ -72,6 +73,7 @@ export function IngestView({ space, defaultWikiId }: { space: Space; defaultWiki
   const [sourceMeta, setSourceMeta] = useState<SourceMeta | null>(null)
   const [fileToken, setFileToken] = useState<string | undefined>()
   const [queue, setQueue] = useState<QueueItem[]>([])
+  const [showTablePreview, setShowTablePreview] = useState(false)
   const [extracting, setExtracting] = useState('')
   const [extractingRaw, setExtractingRaw] = useState('')
   const [fetching, setFetching] = useState(false)
@@ -558,6 +560,15 @@ export function IngestView({ space, defaultWikiId }: { space: Space; defaultWiki
               onChange={(event) => setText(event.target.value)}
             />
           </Field>
+
+          {/^\s*\|(?:[ \t]*:?-+:?[ \t]*\|)+[ \t]*$/m.test(text) && (
+            <div>
+              <button type="button" className="link-btn" aria-expanded={showTablePreview} onClick={() => setShowTablePreview((value) => !value)}>
+                {showTablePreview ? '收起表格预览' : '预览表格'}
+              </button>
+              {showTablePreview && <Markdown content={text} />}
+            </div>
+          )}
 
           <div className="ingest-row">
             <button type="button" className="link-btn" onClick={() => setShowModel((value) => !value)}>

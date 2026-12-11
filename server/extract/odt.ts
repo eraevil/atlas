@@ -32,6 +32,7 @@ export function parseOdtTable(tableXml: string): TableCell[][] {
   const rows: TableCell[][] = []
   let row: TableCell[] | null = null
   let cell: OdtCell | null = null
+  let rowRepeat = 1
   let depth = 0
   let lastIndex = 0
   const tagPattern = /<(\/?)([\w:-]+)((?:"[^"]*"|'[^']*'|[^'">])*)\/?>/g
@@ -43,9 +44,9 @@ export function parseOdtTable(tableXml: string): TableCell[][] {
     const repeat = Math.max(1, Math.min(cell.repeat, 100))
     for (let index = 0; index < repeat; index++) {
       row.push({
-        text: index === 0 ? odtCellText(cell.text) : '',
+        text: odtCellText(cell.text),
         colspan: cell.colspan,
-        rowspan: index === 0 ? cell.rowspan : 1,
+        rowspan: cell.rowspan,
       })
     }
     cell = null
@@ -68,10 +69,16 @@ export function parseOdtTable(tableXml: string): TableCell[][] {
     if (tag === 'table:table-row') {
       if (closing) {
         pushCell()
-        if (row?.length) rows.push(row)
+        if (row) for (let index = 0; index < rowRepeat; index++) rows.push(row)
         row = null
       } else if (!row) {
+        const attributes = odtAttributes(match[3] ?? '')
+        rowRepeat = Math.min(positive(attributes['table:number-rows-repeated']), 1000)
         row = []
+        if (match[0].endsWith('/>')) {
+          for (let index = 0; index < rowRepeat; index++) rows.push(row)
+          row = null
+        }
       }
       continue
     }

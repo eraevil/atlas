@@ -1,3 +1,4 @@
+import { isMarkdownTable, splitMarkdownTables } from '../util/tables.js'
 import type { SearchHit, WikiPage } from '../types.js'
 import { listPages, getWiki } from './store.js'
 
@@ -86,10 +87,16 @@ function splitSections(body: string): Section[] {
 
 function splitLong(text: string, max = 1000, overlap = 160): string[] {
   if (text.length <= max) return [text]
-  const paragraphs = text.split(/\n{2,}/)
+  const paragraphs = splitMarkdownTables(text, max).split(/\n{2,}/)
   const out: string[] = []
   let buffer = ''
   for (const paragraph of paragraphs) {
+    if (isMarkdownTable(paragraph)) {
+      if (buffer.trim()) out.push(buffer.trim())
+      out.push(paragraph)
+      buffer = ''
+      continue
+    }
     if (buffer && buffer.length + paragraph.length + 2 > max) {
       out.push(buffer.trim())
       buffer = buffer.slice(Math.max(0, buffer.length - overlap)) + '\n\n'
