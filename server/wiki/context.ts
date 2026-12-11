@@ -1,6 +1,7 @@
 import type { Citation, RetrievalSettings, WikiMeta } from '../types.js'
 import { makeSnippet, searchChunks } from './search.js'
 import { getSpace, getWiki, listPages, readIndex } from './store.js'
+import { spreadsheetEvidence } from './spreadsheets.js'
 
 export type MountRef = { spaceId: string; wikiId: string }
 
@@ -58,11 +59,18 @@ export async function buildContextForMounts(
   const wikis = await loadMountedWikis(mounts)
   const budget = retrieval.maxChars
 
+  const tableEvidence = await spreadsheetEvidence(
+    wikis.map((wiki) => ({ spaceId: wiki.spaceId, wikiId: wiki.meta.id, meta: wiki.meta })),
+    query,
+    Math.floor(budget * 0.65),
+    Math.min(3, retrieval.topK),
+  )
+  const tableChars = tableEvidence.reduce((sum, evidence) => sum + evidence.text.length, 0)
   const indexParts: string[] = []
   let indexChars = 0
   if (retrieval.includeIndex) {
     for (const wiki of wikis) {
-      const excerpt = wiki.index.trim().slice(0, INDEX_BUDGET_PER_WIKI)
+      const excerpt = wiki.index.trim().slice(0, Math.min(INDEX_BUDGET_PER_WIKI, Math.max(0, budget - tableChars - indexChars - 1200)))
       if (!excerpt) continue
       indexChars += excerpt.length
       indexParts.push(`### 索引 · ${wiki.meta.name}（${wiki.spaceName}）\n${excerpt}`)
@@ -89,7 +97,12 @@ export async function buildContextForMounts(
 
   const citations: Citation[] = []
   const evidenceParts: string[] = []
-  let evidenceChars = 0
+  for (const evidence of tableEvidence) {
+    const citation = { ...evidence.citation, index: citations.length + 1 }
+    citations.push(citation)
+    evidenceParts.push(`[${citation.index}] 《${citation.title}》 · 原始表格统计\n${evidence.text}`)
+  }
+  let evidenceChars = tableChars
   const evidenceBudget = Math.max(1200, budget - indexChars)
 
   for (const { chunk, score } of chunks) {
@@ -136,7 +149,7 @@ export async function buildContextForMounts(
     contextBlock,
     wikis,
     chars: contextBlock.length,
-    usedPages: new Set(citations.map((c) => `${c.spaceId}/${c.slug}`)).size,
+    usedPages: new Set(citations.filter((c) => !c.rawId).map((c) => `${c.spaceId}/${c.wikiId}/${c.slug}`)).size,
   }
 }
 

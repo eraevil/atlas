@@ -145,6 +145,94 @@ test('xlsx sheets and shared strings extraction', async () => {
   assert.match(result.text, /Alice\t42/)
 })
 
+test('xlsx uses numeric display formats and preserves empty columns through extraction', async () => {
+  const buffer = await zip({
+    'xl/workbook.xml': '<workbook><sheets><sheet name="Stations" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+    'xl/styles.xml': `<styleSheet>
+      <numFmts count="3">
+        <numFmt numFmtId="176" formatCode="yyyy/m/d;@"/>
+        <numFmt numFmtId="177" formatCode="000000"/>
+        <numFmt numFmtId="178" formatCode="0.000"/>
+      </numFmts>
+      <cellXfs count="7">
+        <xf numFmtId="0"/><xf numFmtId="176"/><xf numFmtId="177"/>
+        <xf numFmtId="178"/><xf numFmtId="9"/><xf numFmtId="14"/><xf numFmtId="22"/>
+      </cellXfs>
+    </styleSheet>`,
+    'xl/worksheets/sheet1.xml': `<worksheet><sheetData>
+      <row r="1">
+        <c r="A1" t="inlineStr"><is><t>D0729</t></is></c>
+        <c r="B1"><v>147.69999999999999</v></c>
+        <c r="C1" s="1"><v>45650</v></c>
+        <c r="D1" s="1"/>
+        <c r="E1" s="1"><v>45992</v></c>
+        <c r="G1" t="inlineStr"><is><t>CO2,CH4</t></is></c>
+      </row>
+      <row r="2">
+        <c r="A2" s="2"><v>217</v></c>
+        <c r="B2" s="3"><v>1.2</v></c>
+        <c r="C2" s="4"><v>0.125</v></c>
+        <c r="D2" s="3"><f>1.2+0.1</f><v>1.3</v></c>
+        <c r="E2" t="inlineStr"><is><t>000147.69999999999999</t></is></c>
+        <c r="F2" s="1" t="b"><v>0</v></c>
+        <c r="G2" s="1" t="e"><v>#DIV/0!</v></c>
+      </row>
+      <row r="3">
+        <c r="A3" s="5"><v>45650</v></c>
+        <c r="B3" s="6"><v>45650.5</v></c>
+      </row>
+    </sheetData></worksheet>`,
+  })
+  const result = await extractBuffer(buffer, 'stations.xlsx')
+  const rows = result.text.split('\n').slice(2).map((line) => line.split('\t'))
+  assert.deepEqual(rows[0], ['D0729', '147.7', '2024/12/24', '', '2025/12/1', '', 'CO2,CH4'])
+  assert.deepEqual(rows[1], ['000217', '1.200', '13%', '1.300', '000147.69999999999999', 'FALSE', '#DIV/0!'])
+  assert.deepEqual(rows[2], ['12/24/24', '12/24/24 12:00'])
+})
+
+test('xlsx respects workbook date systems and avoids global format state', async () => {
+  async function workbook(date1904: string, formatCode: string) {
+    return zip({
+      'xl/workbook.xml': `<workbook><workbookPr date1904="${date1904}"/><sheets><sheet name="Dates" r:id="rId1"/></sheets></workbook>`,
+      'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+      'xl/styles.xml': `<styleSheet><numFmts><numFmt numFmtId="176" formatCode="${formatCode}"/></numFmts><cellXfs><xf numFmtId="176"/></cellXfs></styleSheet>`,
+      'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row><c r="A1"><v>0</v></c><c r="B1"><v>1</v></c><c r="C1"><v>60</v></c></row></sheetData></worksheet>',
+    })
+  }
+  const [mac, numeric, windows] = await Promise.all([
+    workbook('true', 'yyyy-mm-dd').then((data) => extractBuffer(data, 'mac.xlsx')),
+    workbook('0', '0.00').then((data) => extractBuffer(data, 'number.xlsx')),
+    workbook('0', 'yyyy-mm-dd').then((data) => extractBuffer(data, 'windows.xlsx')),
+  ])
+  assert.equal(mac.text.split('\n')[2], '1904-01-01\t1904-01-02\t1904-03-01')
+  assert.equal(numeric.text.split('\n')[2], '0.00\t1.00\t60.00')
+  assert.equal(windows.text.split('\n')[2], '1900-01-00\t1900-01-01\t1900-02-29')
+})
+
+test('xlsx general numbers preserve measurement precision, text IDs and cells following empty cells', async () => {
+  const buffer = await zip({
+    'xl/workbook.xml': '<workbook><sheets><sheet name="Values" r:id="rId1"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+    'xl/worksheets/sheet1.xml': `<worksheet><sheetData>
+      <row r="1"/>
+      <row r="2">
+        <c r="A2"><v>1.23456789012345</v></c>
+        <c r="B2"><v>0.000000000000012345</v></c>
+        <c r="C2" t="inlineStr"><is><t>001234567890123456789</t></is></c>
+        <c r="D2"/><c r="E2" t="s"><v>0</v></c>
+      </row>
+      <row r="3"><c r="A3"><v>5</v></c><c r="BI3"><v>99</v></c></row>
+    </sheetData></worksheet>`,
+    'xl/sharedStrings.xml': '<sst><si><t>last column</t></si></sst>',
+  })
+  const result = await extractBuffer(buffer, 'values.xlsx')
+  assert.deepEqual(result.text.split('\n').slice(2).map((line) => line.split('\t')), [
+    ['1.23456789012345', '1.2345e-14', '001234567890123456789', '', 'last column'],
+    ['5'],
+  ])
+})
+
 test('epub spine order extraction', async () => {
   const buffer = await zip({
     mimetype: 'application/epub+zip',

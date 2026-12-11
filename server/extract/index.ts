@@ -66,7 +66,8 @@ function sniffFormat(buffer: Buffer): 'pdf' | 'zip' | 'html' | 'text' | null {
 }
 
 function enforceLimit(result: ExtractResult): ExtractResult {
-  const text = normalizeText(result.text)
+  // Excel rows are TSV. Adjacent tabs represent empty cells.
+  const text = result.format === 'xlsx' ? result.text : normalizeText(result.text)
   const warnings = [...result.warnings]
   let truncated = result.truncated
   let output = text

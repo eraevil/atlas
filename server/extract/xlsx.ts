@@ -1,4 +1,5 @@
 import path from 'node:path'
+import SSF from 'ssf'
 import { decodeXmlEntities, normalizeText } from '../util/text.js'
 import { attr, collectTextRuns, coreTitle, openZip, readZipText } from './zip.js'
 import { ExtractError, type ExtractResult } from './types.js'
@@ -8,25 +9,59 @@ const MAX_COLS = 60
 const MAX_SHEETS = 30
 const MAX_CHARS = 300_000
 
-function columnIndex(ref: string): number {
+function columnIndex(ref: string, nextColumn: number): number {
   const letters = ref.match(/^[A-Z]+/i)?.[0]?.toUpperCase()
-  if (!letters) return 0
+  if (!letters) return nextColumn
   let value = 0
   for (const char of letters) value = value * 26 + (char.charCodeAt(0) - 64)
-  return Math.max(0, Math.min(MAX_COLS - 1, value - 1))
+  return value - 1
 }
 
-function cellValue(cell: string, shared: string[]): string {
-  const type = attr(cell, 't')
+function numberFormatter(styles: string, workbook: string) {
+  const customFormats = new Map<number, string>()
+  for (const tag of styles.match(/<numFmt\b[^>]*>/gi) ?? []) {
+    const id = attr(tag, 'numFmtId')
+    const code = attr(tag, 'formatCode')
+    if (id && code) customFormats.set(Number(id), code)
+  }
+  const cellStyles = styles.match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/i)?.[1] ?? ''
+  const styleFormats = (cellStyles.match(/<xf\b[^>]*>/gi) ?? []).map((tag) => Number(attr(tag, 'numFmtId')))
+  const workbookProperties = workbook.match(/<workbookPr\b[^>]*>/i)?.[0] ?? ''
+  const date1904 = /^(?:1|true)$/i.test(attr(workbookProperties, 'date1904'))
+
+  return (raw: string, style: string): string => {
+    if (!raw.trim()) return ''
+    const value = Number(raw)
+    if (!Number.isFinite(value)) return raw
+    const id = styleFormats[Number(style)] ?? 0
+    const format = customFormats.get(id) ?? id
+    if (format !== 0 && format !== 'General') {
+      try {
+        return SSF.format(format, value, { date1904 })
+      } catch {
+        // Preserve the numeric value if this custom display format is unsupported.
+      }
+    }
+    if (/^[+-]?\d+$/.test(raw)) return raw
+    // Excel uses 15 significant digits. Discard serialized floating point noise
+    // without using a fixed number of decimal places for measurements.
+    const rounded = Number(value.toPrecision(15))
+    return Number.isFinite(rounded) && (rounded !== 0 || value === 0) ? String(rounded) : raw
+  }
+}
+
+function cellValue(cell: string, shared: string[], formatNumber: ReturnType<typeof numberFormatter>): string {
+  const tag = cell.slice(0, cell.indexOf('>') + 1)
+  const type = attr(tag, 't')
   const raw = cell.match(/<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/i)?.[1] ?? ''
-  if (type === 's') return shared[Number(raw)] ?? ''
+  if (type === 's') return raw ? shared[Number(raw)] ?? '' : ''
   if (type === 'inlineStr') {
     const inline = cell.match(/<is(?:\s[^>]*)?>([\s\S]*?)<\/is>/i)?.[1] ?? ''
     return collectTextRuns(inline, 't')
   }
-  if (type === 'str' || type === 'e') return decodeXmlEntities(raw)
-  if (type === 'b') return raw === '1' ? 'TRUE' : 'FALSE'
-  return decodeXmlEntities(raw)
+  if (type === 'b') return raw === '' ? '' : raw === '1' ? 'TRUE' : 'FALSE'
+  const value = decodeXmlEntities(raw)
+  return !type || type === 'n' ? formatNumber(value, attr(tag, 's')) : value
 }
 
 export async function extractXlsx(buffer: Buffer): Promise<ExtractResult> {
@@ -35,6 +70,8 @@ export async function extractXlsx(buffer: Buffer): Promise<ExtractResult> {
   const workbook = (await readZipText(zip, 'xl/workbook.xml')) ?? ''
   const rels = (await readZipText(zip, 'xl/_rels/workbook.xml.rels')) ?? ''
   const sharedXml = (await readZipText(zip, 'xl/sharedStrings.xml')) ?? ''
+  const styles = (await readZipText(zip, 'xl/styles.xml')) ?? ''
+  const formatNumber = numberFormatter(styles, workbook)
 
   const shared = [...sharedXml.matchAll(/<si(?:\s[^>]*)?>([\s\S]*?)<\/si>/gi)].map((match) =>
     collectTextRuns(match[1] ?? '', 't').replace(/\s+/g, ' ').trim(),
@@ -63,19 +100,26 @@ export async function extractXlsx(buffer: Buffer): Promise<ExtractResult> {
   for (const sheet of sheets.slice(0, MAX_SHEETS)) {
     const xml = await readZipText(zip, sheet.path)
     if (!xml) continue
-    const rows = xml.match(/<row\b[^>]*>[\s\S]*?<\/row>/gi) ?? []
+    const rows = xml.match(/<row\b[^>]*\/>|<row\b[^>]*>[\s\S]*?<\/row>/gi) ?? []
     const lines: string[] = []
+    let lineChars = 0
     for (const row of rows.slice(0, MAX_ROWS)) {
-      const cells = row.match(/<c\b[^>]*>[\s\S]*?<\/c>|<c\b[^>]*\/>/gi) ?? []
+      const cells = row.match(/<c\b[^>]*\/>|<c\b[^>]*>[\s\S]*?<\/c>/gi) ?? []
       const values: string[] = []
+      let nextColumn = 0
       for (const cell of cells) {
-        const column = columnIndex(attr(cell, 'r'))
-        values[column] = cellValue(cell, shared).replace(/\s+/g, ' ').trim()
+        const tag = cell.slice(0, cell.indexOf('>') + 1)
+        const column = columnIndex(attr(tag, 'r'), nextColumn)
+        nextColumn = column + 1
+        if (column >= MAX_COLS) continue
+        values[column] = normalizeText(cellValue(cell, shared, formatNumber)).replace(/\s+/g, ' ')
       }
       while (values.length && !values[values.length - 1]) values.pop()
       if (!values.some((value) => value && value.length)) continue
-      lines.push(values.map((value) => value ?? '').join('\t'))
-      if (total + lines.join('\n').length > MAX_CHARS) break
+      const line = values.join('\t')
+      lines.push(line)
+      lineChars += line.length + 1
+      if (total + lineChars > MAX_CHARS) break
     }
     if (rows.length > MAX_ROWS) truncatedRows = true
     if (!lines.length) continue
@@ -89,7 +133,7 @@ export async function extractXlsx(buffer: Buffer): Promise<ExtractResult> {
   if (truncatedRows) warnings.push(`部分工作表超过 ${MAX_ROWS} 行，已截断`)
   if (total > MAX_CHARS) warnings.push('表格文字超过 30 万字符，已截断')
 
-  const text = normalizeText(blocks.join('\n\n')).slice(0, MAX_CHARS)
+  const text = blocks.join('\n\n').slice(0, MAX_CHARS)
   if (!text) throw new ExtractError(422, '表格里没有可提取的文字', 'xlsx_empty')
 
   return {

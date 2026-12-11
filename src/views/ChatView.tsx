@@ -683,11 +683,15 @@ export function ChatView({
                 variant="primary"
                 icon={<ArrowUpRight size={14} />}
                 onClick={() => {
-                  onOpenPage(citation.wikiId, citation.slug)
+                  if (citation.rawId) {
+                    window.open(api.rawFileUrl(citation.spaceId || space.id, citation.wikiId, citation.rawId), '_blank', 'noopener,noreferrer')
+                  } else {
+                    onOpenPage(citation.wikiId, citation.slug)
+                  }
                   setCitation(null)
                 }}
               >
-                打开页面
+                {citation.rawId ? '下载原始表格' : '打开页面'}
               </Button>
             </>
           )
@@ -697,7 +701,7 @@ export function ChatView({
           <div className="cite-detail">
             <div className="cite-detail-quote">{citation.excerpt}</div>
             <div className="cite-detail-meta">
-              相关度 {citation.score.toFixed(2)} · /{citation.slug}.md
+              {citation.rawId ? '根据完整上传文件计算' : `相关度 ${citation.score.toFixed(2)} · /${citation.slug}.md`}
             </div>
           </div>
         )}

@@ -98,6 +98,7 @@ export type ChatImage = {
 }
 
 export type Citation = {
+  rawId?: string
   index: number
   spaceId?: string
   wikiId: string
