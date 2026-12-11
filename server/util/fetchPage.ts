@@ -1,4 +1,5 @@
 import { ApiError } from './http.js'
+import { extractHtmlTables, restoreTables } from './tables.js'
 
 const PRIVATE_HOST = /^(localhost|127\.|0\.0\.0\.0|10\.|192\.168\.|169\.254\.|::1$|\[::1\]|fc00:|fe80:|metadata\.google\.internal)/i
 const PRIVATE_172 = /^172\.(1[6-9]|2\d|3[01])\./
@@ -34,7 +35,7 @@ const ENTITIES: Record<string, string> = {
   raquo: '»',
 }
 
-export function decodeEntities(text: string): string {
+function decodeOnce(text: string): string {
   return text.replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (whole, code: string) => {
     if (code.startsWith('#x') || code.startsWith('#X')) {
       const n = Number.parseInt(code.slice(2), 16)
@@ -46,6 +47,18 @@ export function decodeEntities(text: string): string {
     }
     return ENTITIES[code.toLowerCase()] ?? whole
   })
+}
+
+/**
+ * Decode HTML entities. Some converters leave entities double-escaped
+ * (`&amp;#x20;`), so a single pass is not always enough.
+ */
+export function decodeEntities(text: string): string {
+  let current = decodeOnce(text)
+  for (let pass = 0; pass < 2 && /&(?:#x?[0-9a-f]+|[a-z]+);/i.test(current); pass++) {
+    current = decodeOnce(current)
+  }
+  return current
 }
 
 function stripTags(html: string): string {
@@ -63,6 +76,11 @@ export function htmlToMarkdown(html: string): string {
     .replace(/<(script|style|noscript|svg|iframe|form|button|select|textarea)[^>]*>[\s\S]*?<\/\1>/gi, '')
     .replace(/<(nav|footer|header|aside)[^>]*>[\s\S]*?<\/\1>/gi, '')
 
+  // Tables are lifted out first so that their pipes, rows and columns survive
+  // the paragraph/line cleanup below, then backfilled at the end.
+  const { html: withoutTables, tables } = extractHtmlTables(body)
+  body = withoutTables
+
   body = body
     .replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, level: string, inner: string) => {
       const text = decodeEntities(stripTags(inner)).replace(/\s+/g, ' ').trim()
@@ -75,12 +93,16 @@ export function htmlToMarkdown(html: string): string {
     .replace(/<\/(p|div|section|tr)>/gi, '\n\n')
     .replace(/<[^>]+>/g, ' ')
 
-  return decodeEntities(body)
-    .replace(/\r/g, '')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .replace(/[ \t]{2,}/g, ' ')
-    .trim()
+  return restoreTables(
+    decodeEntities(body)
+      .replace(/\r/g, '')
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/^[ \t]+/gm, '')
+      .trim(),
+    tables,
+  )
 }
 
 export type FetchedPage = { title: string; text: string; url: string }

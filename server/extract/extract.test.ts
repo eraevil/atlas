@@ -110,6 +110,47 @@ test('docx text extraction', async () => {
   assert.match(result.text, /Second paragraph/)
 })
 
+test('docx tables keep header, data rows and merged cells', async () => {
+  const cell = (text: string, properties = '') =>
+    `<w:tc><w:tcPr>${properties}</w:tcPr><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:tc>`
+  const buffer = await zip({
+    '[Content_Types].xml': CONTENT_TYPES.replace(
+      '</Types>',
+      '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+    ),
+    '_rels/.rels': `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+    'word/document.xml': `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+      <w:p><w:r><w:t>设备清单</w:t></w:r></w:p>
+      <w:tbl><w:tblPr/><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>
+        <w:tr>${cell('设备类型')}${cell('本地记录数')}${cell('天元记录数')}</w:tr>
+        <w:tr>${cell('管理区', '<w:gridSpan w:val="3"/>')}</w:tr>
+        <w:tr>${cell('风廓线雷达')}${cell('5')}${cell('1')}</w:tr>
+      </w:tbl>
+    </w:body></w:document>`,
+  })
+  const result = await extractBuffer(buffer, 'devices.docx')
+  assert.equal(result.format, 'docx')
+  assert.match(result.text, /^\| 设备类型 \| 本地记录数 \| 天元记录数 \|$/m)
+  assert.match(result.text, /^\| --- \| --- \| --- \|$/m)
+  assert.match(result.text, /^\| 管理区 \|\s+\|\s+\|$/m)
+  assert.match(result.text, /^\| 风廓线雷达 \| 5 \| 1 \|$/m)
+})
+
+test('html tables keep spans, empty cells and escaped pipes', async () => {
+  const html = `<html><head><title>表格页</title></head><body><p>前言</p>
+    <table><thead><tr><th rowspan="2">设备类型</th><th colspan="2">数量</th><th>备注</th></tr>
+    <tr><th>本地</th><th>天元</th><th>状态</th></tr></thead>
+    <tbody><tr><td>风廓线雷达</td><td>5</td><td>1</td><td>A|B</td></tr>
+    <tr><td>微波辐射计</td><td>6</td><td></td><td>&amp;#x20;正常</td></tr></tbody></table>
+    <p>表后段落</p></body></html>`
+  const result = await extractBuffer(Buffer.from(html), 'table.html')
+  assert.match(result.text, /^\| 设备类型 \| 数量 \|\s+\| 备注 \|$/m)
+  assert.match(result.text, /^\|\s+\| 本地 \| 天元 \| 状态 \|$/m)
+  assert.match(result.text, /^\| 风廓线雷达 \| 5 \| 1 \| A\\\|B \|$/m)
+  assert.match(result.text, /^\| 微波辐射计 \| 6 \|\s+\| 正常 \|$/m)
+  assert.match(result.text, /表后段落/)
+})
+
 test('pptx slides and notes extraction', async () => {
   const buffer = await zip({
     'ppt/presentation.xml': '<presentation/>',
@@ -252,17 +293,47 @@ test('epub spine order extraction', async () => {
   assert.ok(result.text.indexOf('开始的故事') < result.text.indexOf('结束的故事'))
 })
 
-test('odt paragraphs and headings extraction', async () => {
+test('odt tables keep header, row spans and covered cells', async () => {
   const buffer = await zip({
     'META-INF/manifest.xml': '<manifest/>',
     'meta.xml': `<office:document-meta xmlns:office="o" xmlns:dc="d"><dc:title>ODT 标题</dc:title></office:document-meta>`,
-    'content.xml': `<office:document-content xmlns:office="o" xmlns:text="t" xmlns:table="tb"><text:h text:outline-level="1">标题一</text:h><text:p>正文段落。</text:p><table:table><table:table-row><table:table-cell><text:p>A</text:p></table:table-cell><table:table-cell><text:p>B</text:p></table:table-cell></table:table-row></table:table></office:document-content>`,
+    'content.xml': `<office:document-content xmlns:office="o" xmlns:text="t" xmlns:table="tb"><text:h text:outline-level="1">标题一</text:h><text:p>正文段落。</text:p>
+      <table:table>
+        <table:table-row><table:table-cell table:number-columns-spanned="3"><text:p>设备清单</text:p></table:table-cell></table:table-row>
+        <table:table-row><table:table-cell><text:p>设备类型</text:p></table:table-cell><table:table-cell><text:p>本地</text:p></table:table-cell><table:table-cell><text:p>天元</text:p></table:table-cell></table:table-row>
+        <table:table-row><table:table-cell table:number-rows-spanned="2"><text:p>雷达</text:p></table:table-cell><table:table-cell><text:p>11</text:p></table:table-cell><table:table-cell><text:p>9</text:p></table:table-cell></table:table-row>
+        <table:table-row><table:covered-table-cell/><table:table-cell><text:p>5</text:p></table:table-cell><table:table-cell><text:p>1</text:p></table:table-cell></table:table-row>
+      </table:table></office:document-content>`,
   })
   const result = await extractBuffer(buffer, 'doc.odt')
   assert.equal(result.format, 'odt')
   assert.equal(result.title, 'ODT 标题')
   assert.match(result.text, /# 标题一/)
   assert.match(result.text, /正文段落/)
+  assert.match(result.text, /\*\*设备清单\*\*/)
+  assert.match(result.text, /^\| 设备类型 \| 本地 \| 天元 \|$/m)
+  assert.match(result.text, /^\| 雷达 \| 11 \| 9 \|$/m)
+  assert.match(result.text, /^\| \| 5 \| 1 \|$/m)
+})
+
+test('pptx tables keep merged cells and stay out of paragraph text', async () => {
+  const cell = (text: string, attributes = '') =>
+    `<a:tc ${attributes}><a:txBody><a:p><a:r><a:t>${text}</a:t></a:r></a:p></a:txBody></a:tc>`
+  const buffer = await zip({
+    'ppt/presentation.xml': '<presentation/>',
+    'ppt/slides/slide1.xml': `<p:sld xmlns:p="p" xmlns:a="a">
+      <a:p><a:r><a:t>设备统计</a:t></a:r></a:p>
+      <a:tbl>
+        <a:tr>${cell('站网', 'gridSpan="2"')}${cell('数量', 'rowSpan="2"')}</a:tr>
+        <a:tr>${cell('雷达')}${cell('地面')}</a:tr>
+      </a:tbl>
+    </p:sld>`,
+  })
+  const result = await extractBuffer(buffer, 'deck.pptx')
+  assert.equal(result.format, 'pptx')
+  assert.match(result.text, /^\| 站网 \| \| 数量 \|$/m)
+  assert.match(result.text, /^\| 雷达 \| 地面 \| \|$/m)
+  assert.equal((result.text.match(/设备统计/g) ?? []).length, 1)
 })
 
 test('html / markdown / json / csv / notebook', async () => {

@@ -1,4 +1,5 @@
 import { decodeTextBuffer, normalizeText } from '../util/text.js'
+import { htmlToMarkdown } from '../util/fetchPage.js'
 import { ExtractError, type ExtractResult } from './types.js'
 
 type NotebookCell = {
@@ -23,7 +24,9 @@ function joinOutput(output: NonNullable<NotebookCell['outputs']>[number]): strin
   const plain = joinSource(data['text/plain'])
   if (plain) return plain
   const html = joinSource(data['text/html'])
-  return html ? html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() : ''
+  // Keep rendered DataFrame/table outputs readable instead of collapsing them
+  // into one long line.
+  return html ? htmlToMarkdown(html) : ''
 }
 
 export function extractNotebook(buffer: Buffer): ExtractResult {
